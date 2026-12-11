@@ -1,6 +1,17 @@
 services:
   crm:
     build: .
+    # The VPS proxy uses websecure; Coolify's internal proxy uses https.
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.http.routers.urdigix-crm.rule=Host(`${CRM_PUBLIC_HOST:-wwno5c5vtajcn1s3pepnu03c.200.141.3.5.sslip.io}`)'
+      - 'traefik.http.routers.urdigix-crm.entrypoints=websecure'
+      - 'traefik.http.routers.urdigix-crm.tls=true'
+      - 'traefik.http.routers.urdigix-crm.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.urdigix-crm.service=urdigix-crm'
+      - 'traefik.http.routers.urdigix-crm.middlewares=urdigix-crm-noindex'
+      - 'traefik.http.middlewares.urdigix-crm-noindex.headers.customresponseheaders.X-Robots-Tag=noindex, nofollow'
+      - 'traefik.http.services.urdigix-crm.loadbalancer.server.port=3001'
     environment:
       DATABASE_URL: postgresql://urdigix:${SERVICE_PASSWORD_64_CRMDB}@database:5432/urdigix
       JWT_ACCESS_SECRET: ${SERVICE_PASSWORD_64_CRMACCESS}
