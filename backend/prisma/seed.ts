@@ -4,6 +4,12 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
+  const production = process.env.NODE_ENV === 'production';
+  const adminEmail = process.env.CRM_ADMIN_EMAIL || (production ? '' : 'admin@urdigix.com');
+  const adminPassword = process.env.CRM_ADMIN_PASSWORD || (production ? '' : 'Admin@123');
+  if (!adminEmail || (production && (Buffer.byteLength(adminPassword) < 16 || Buffer.byteLength(adminPassword) > 72))) {
+    throw new Error('Configure CRM_ADMIN_EMAIL and a CRM_ADMIN_PASSWORD of 16 to 72 bytes.');
+  }
   console.log('[Seed] Seeding database...');
 
   // 1. Roles
@@ -98,12 +104,12 @@ async function main() {
   console.log('[Seed] Associated permissions with roles.');
 
   // 3. Admin User
-  const passwordHash = await bcrypt.hash('Admin@123', 10);
+  const passwordHash = await bcrypt.hash(adminPassword, 12);
   const adminUser = await prisma.user.upsert({
-    where: { email: 'admin@urdigix.com' },
+    where: { email: adminEmail },
     update: {},
     create: {
-      email: 'admin@urdigix.com',
+      email: adminEmail,
       passwordHash,
       firstName: 'Admin',
       lastName: 'User',
@@ -121,7 +127,8 @@ async function main() {
       roleId: roles[RoleType.SUPER_ADMIN].id,
     },
   });
-  console.log('[Seed] Created default Super Admin user (admin@urdigix.com / Admin@123).');
+  console.log('[Seed] Administrator account initialized.');
+  if (production) return;
 
   // 4. Sample Clients
   const clientsData = [

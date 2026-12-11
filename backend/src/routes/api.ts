@@ -81,13 +81,16 @@ const registerSchema = z.object({
     lastName: z.string().min(1),
     email: z.string().email(),
     password: z.string().min(6),
-    role: z.string().optional(),
   }),
 });
 
 router.post('/auth/register', validateRequest(registerSchema), async (req, res, next) => {
   try {
-    const { firstName, lastName, email, password, role } = req.body;
+    if (process.env.NODE_ENV === 'production') {
+      res.status(403).json({ success: false, message: 'Public registration is disabled.' });
+      return;
+    }
+    const { firstName, lastName, email, password } = req.body;
 
     const existingUser = await prisma.user.findFirst({
       where: { email, deletedAt: null },
@@ -101,9 +104,9 @@ router.post('/auth/register', validateRequest(registerSchema), async (req, res, 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    const roleName = (role || 'EMPLOYEE').toUpperCase();
+    const roleName = 'EMPLOYEE';
     const dbRole = await prisma.role.findFirst({
-      where: { name: roleName as any },
+      where: { name: roleName },
     });
 
     if (!dbRole) {

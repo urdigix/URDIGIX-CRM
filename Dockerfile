@@ -1,56 +1,29 @@
-# ============================================
-# URDIGIX Solutions ERP - API Server Dockerfile
-# ============================================
+FROM node:24-bookworm-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
-# Stage 1: Build
-FROM node:20-alpine AS builder
+FROM base AS web
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
 
-RUN corepack enable && corepack prepare pnpm@9 --activate
-
+FROM base AS api
 WORKDIR /app
+COPY backend/package.json backend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY backend/ ./
+RUN ./node_modules/.bin/prisma generate && npm run build
 
-# Copy root workspace files
-COPY package.json pnpm-workspace.yaml turbo.json ./
-COPY packages/ ./packages/
-COPY apps/api/ ./apps/api/
-
-# Install dependencies
-RUN pnpm install --frozen-lockfile
-
-# Generate Prisma client
-WORKDIR /app/apps/api
-RUN npx prisma generate
-
-# Build the API
-RUN pnpm build
-
-# Stage 2: Production
-FROM node:20-alpine AS production
-
-RUN corepack enable && corepack prepare pnpm@9 --activate
-
+FROM base AS production
 WORKDIR /app
-
-# Copy built files
-COPY --from=builder /app/apps/api/dist ./dist
-COPY --from=builder /app/apps/api/package.json ./
-COPY --from=builder /app/apps/api/prisma ./prisma
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/apps/api/node_modules ./apps_node_modules
-
-# Create uploads directory
-RUN mkdir -p uploads
-
-# Environment
-ENV NODE_ENV=production
-ENV PORT=3001
-
-# Expose port
+COPY --from=api --chown=node:node /app ./
+COPY --from=web --chown=node:node /build/dist ./web
+RUN mkdir uploads && chown node:node uploads
+USER node
+ENV NODE_ENV=production PORT=3001 UPLOAD_DIR=/app/uploads WEB_ROOT=/app/web
 EXPOSE 3001
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/api/health || exit 1
-
-# Run migrations and start
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/index.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && npm run seed && exec node dist/index.js"]

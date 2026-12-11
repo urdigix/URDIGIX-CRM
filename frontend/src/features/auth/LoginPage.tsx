@@ -80,12 +80,14 @@ export const LoginPage: React.FC = () => {
         </Button>
       </form>
 
-      <div className="text-center text-xs font-semibold text-slate-400 mt-4">
-        Don't have an account?{' '}
-        <Link to="/register" className="text-primary-600 dark:text-primary-400 hover:underline">
-          Sign Up
-        </Link>
-      </div>
+      {import.meta.env.DEV && (
+        <div className="text-center text-xs font-semibold text-slate-400 mt-4">
+          Don't have an account?{' '}
+          <Link to="/register" className="text-primary-600 dark:text-primary-400 hover:underline">
+            Sign Up
+          </Link>
+        </div>
+      )}
     </div>
   );
 };

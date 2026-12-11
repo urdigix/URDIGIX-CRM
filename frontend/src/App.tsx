@@ -34,7 +34,7 @@ export const App: React.FC = () => {
       {/* Auth Routes */}
       <Route element={<AuthLayout />}>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          {import.meta.env.DEV && <Route path="/register" element={<RegisterPage />} />}
           <Route path="/forgot-password" element={<div className="text-center font-bold p-4">Forgot Password (Simulated)</div>} />
           <Route path="/reset-password" element={<div className="text-center font-bold p-4">Reset Password (Simulated)</div>} />
         </Route>

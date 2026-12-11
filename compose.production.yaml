@@ -1,0 +1,36 @@
+services:
+  crm:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://urdigix:${SERVICE_PASSWORD_64_CRMDB}@database:5432/urdigix
+      JWT_ACCESS_SECRET: ${SERVICE_PASSWORD_64_CRMACCESS}
+      JWT_REFRESH_SECRET: ${SERVICE_PASSWORD_64_CRMREFRESH}
+      CRM_ADMIN_EMAIL: ${CRM_ADMIN_EMAIL:-admin@urdigix.com}
+      CRM_ADMIN_PASSWORD: ${SERVICE_PASSWORD_64_CRMADMIN}
+    expose:
+      - "3001"
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - crm_uploads:/app/uploads
+    restart: unless-stopped
+
+  database:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: urdigix
+      POSTGRES_USER: urdigix
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_CRMDB}
+    volumes:
+      - crm_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urdigix -d urdigix"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  crm_uploads:
+  crm_database:

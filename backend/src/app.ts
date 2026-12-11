@@ -1,4 +1,6 @@
 import express from 'express';
+import path from 'node:path';
+import prisma from './config/database';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -8,6 +10,8 @@ import { errorHandler } from './middleware/errorHandler';
 import apiRouter from './routes/api';
 
 const app = express();
+const webRoot = process.env.WEB_ROOT;
+if (webRoot) app.set('trust proxy', 1);
 
 // Security HTTP headers
 app.use(helmet({
@@ -16,8 +20,7 @@ app.use(helmet({
 
 // Enable CORS
 app.use(cors({
-  origin: true,
-  credentials: true,
+  origin: process.env.CORS_ORIGIN || (webRoot ? false : 'http://localhost:5173'),
 }) as any);
 
 // Compression for responses
@@ -39,12 +42,26 @@ const limiter = rateLimit({
 app.use('/api', limiter as any);
 
 // Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.status(200).json({ success: true, message: 'API Server is healthy.', timestamp: new Date() });
+app.get('/api/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ success: true });
+  } catch {
+    res.status(503).json({ success: false });
+  }
 });
 
 // API Routes
 app.use('/api', apiRouter as any);
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ success: false, message: 'API route not found.' });
+});
+
+if (webRoot) {
+  app.use(express.static(webRoot));
+  app.get('*', (_req, res) => res.sendFile(path.join(webRoot, 'index.html')));
+}
 
 // Global Error Handler
 app.use(errorHandler as any);
