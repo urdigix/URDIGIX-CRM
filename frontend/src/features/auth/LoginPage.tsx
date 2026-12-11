@@ -9,8 +9,8 @@ import toast from 'react-hot-toast';
 import axios from 'axios';
 
 export const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('admin@urdigix.com');
-  const [password, setPassword] = useState('Admin@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((state) => state.login);
   const navigate = useNavigate();
@@ -29,11 +29,8 @@ export const LoginPage: React.FC = () => {
       toast.success('Logged in successfully!');
       navigate('/');
     } catch (error) {
-      const rawMessage = axios.isAxiosError(error) ? error.response?.data?.message : undefined;
-      const message = rawMessage?.includes('Authentication failed against database server')
-        ? 'Database authentication failed. Please check DATABASE_URL in .env.'
-        : rawMessage || `Error: ${error instanceof Error ? error.message : 'Unknown'} | Please check the API.`;
-      toast.error(message);
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      toast.error(status === 401 ? 'Incorrect email or password.' : 'Sign-in is unavailable right now. Try again shortly.');
     } finally {
       setLoading(false);
     }
@@ -49,6 +46,7 @@ export const LoginPage: React.FC = () => {
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Input
           type="email"
+          autoComplete="username"
           label="Email Address"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -59,6 +57,7 @@ export const LoginPage: React.FC = () => {
 
         <Input
           type="password"
+          autoComplete="current-password"
           label="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -66,14 +65,6 @@ export const LoginPage: React.FC = () => {
           iconLeft={<Lock className="h-4 w-4" />}
           required
         />
-
-        <div className="flex items-center justify-between text-xs font-semibold text-primary-600 dark:text-primary-400 mt-1">
-          <label className="flex items-center gap-2 text-slate-500 cursor-pointer select-none">
-            <input type="checkbox" className="rounded border-slate-300 dark:border-slate-800 text-primary-600 focus:ring-primary-500" />
-            Remember me
-          </label>
-          <Link to="/forgot-password" className="hover:underline">Forgot password?</Link>
-        </div>
 
         <Button type="submit" loading={loading} className="w-full mt-2">
           Sign In
