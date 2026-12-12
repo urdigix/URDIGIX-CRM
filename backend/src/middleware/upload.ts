@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -14,7 +15,7 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const uniqueSuffix = randomUUID();
     const ext = path.extname(file.originalname);
     cb(null, file.fieldname + '-' + uniqueSuffix + ext);
   },
@@ -35,3 +36,23 @@ export const upload = multer({
     }
   },
 });
+
+// Check signatures independently of the browser-supplied Content-Type.
+export async function fileType(file:Express.Multer.File) {
+  const bytes=await fs.promises.readFile(file.path);
+  if(!bytes.length) return null;
+  const ext=path.extname(file.originalname).toLowerCase();
+  const starts=(hex:string)=>bytes.subarray(0,hex.length/2).equals(Buffer.from(hex,'hex'));
+  if(ext==='.pdf' && starts('255044462d') && bytes.subarray(-1024).includes('%%EOF')) return 'application/pdf';
+  if(ext==='.png' && starts('89504e470d0a1a0a') && bytes.subarray(-16).includes('IEND')) return 'image/png';
+  if(['.jpg','.jpeg'].includes(ext) && starts('ffd8ff') && bytes.readUInt16BE(bytes.length-2)===0xffd9) return 'image/jpeg';
+  if(['.txt','.csv'].includes(ext) && !bytes.includes(0)){
+    try { new TextDecoder('utf8',{fatal:true}).decode(bytes); } catch {return null;}
+    return ext==='.txt'?'text/plain':'text/csv';
+  }
+  if(starts('504b0304') && bytes.includes('[Content_Types].xml') && !bytes.includes('vbaProject.bin')){
+    if(ext==='.docx' && bytes.includes('word/document.xml')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if(ext==='.xlsx' && bytes.includes('xl/workbook.xml')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  return null;
+}

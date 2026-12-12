@@ -10,6 +10,8 @@ import axios from 'axios';
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
+  const [reset,setReset]=useState(false);
+  const [code,setCode]=useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((state) => state.login);
@@ -43,7 +45,18 @@ export const LoginPage: React.FC = () => {
         <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Sign in to your account</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      {reset ? <form className="flex flex-col gap-4" onSubmit={async e=>{
+        e.preventDefault();
+        try {
+          await authService.resetPassword(code.trim(),password);
+          setReset(false);setCode('');setPassword('');toast.success('Password changed. Sign in again.');
+        } catch {toast.error('Check the reset code and password length.');}
+      }}>
+        <Input label="Reset code from email" value={code} onChange={e=>setCode(e.target.value)} required/>
+        <Input label="New password (12–72 characters)" type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} required/>
+        <Button type="submit">Change password</Button>
+        <button type="button" onClick={()=>{setReset(false);setPassword('');setCode('')}}>Back to login</button>
+      </form> : <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Input
           type="email"
           autoComplete="username"
@@ -69,7 +82,12 @@ export const LoginPage: React.FC = () => {
         <Button type="submit" loading={loading} className="w-full mt-2">
           Sign In
         </Button>
-      </form>
+        <button type="button" onClick={async()=>{
+          if (!email) return toast.error('Enter your email address first.');
+          try {await authService.forgotPassword(email);setPassword('');setReset(true);toast('If eligible, check your inbox for a code.');}
+          catch {toast.error('Password recovery is unavailable.');}
+        }}>Forgot password?</button>
+      </form>}
 
       {import.meta.env.DEV && (
         <div className="text-center text-xs font-semibold text-slate-400 mt-4">

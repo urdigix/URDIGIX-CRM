@@ -43,6 +43,7 @@ export const DocumentsPage: React.FC = () => {
     }
   };
 
+  const versionId=React.useRef('');
   const fileInput = React.useRef<HTMLInputElement>(null);
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -51,7 +52,8 @@ export const DocumentsPage: React.FC = () => {
     const data = new FormData();
     data.append('file', file);
     try {
-      await documentService.upload(data);
+      if(versionId.current) await documentService.newVersion(versionId.current,data);
+      else await documentService.upload(data);
       toast.success('File uploaded.');
       await fetchDocuments();
     } catch {
@@ -80,7 +82,7 @@ export const DocumentsPage: React.FC = () => {
               New Folder
             </Button>
             <input hidden type="file" ref={fileInput} onChange={handleFileUpload} accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
-            <Button onClick={() => fileInput.current?.click()} icon={<Upload className="h-4 w-4" />}>
+            <Button onClick={() => {versionId.current="";fileInput.current?.click()}} icon={<Upload className="h-4 w-4" />}>
               Upload File
             </Button>
           </div>
@@ -106,6 +108,8 @@ export const DocumentsPage: React.FC = () => {
               </div>
               <div className="flex items-center justify-between mt-4 border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] text-slate-400 font-semibold">
                 <span>By: {doc.uploadedByName}</span>
+                {doc.type !== 'folder' && <button onClick={()=>{versionId.current=doc.id;fileInput.current?.click()}}>New version</button>}
+                {doc.type !== 'folder' && <button onClick={() => documentService.download(doc.id,doc.name).catch(() => toast.error('Download failed.'))}>Download</button>}
                 <button onClick={() => handleDelete(doc.id)} className="text-rose-500 hover:text-rose-600 p-1">
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

@@ -1,3 +1,5 @@
+import Access from './Access';
+import {useAuthStore} from '../../store/authStore';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import Card from '../../components/ui/Card';
@@ -9,6 +11,7 @@ import { ShieldCheck, Building, Key } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const SettingsPage: React.FC = () => {
+  const admin=useAuthStore(s=>s.user?.role==='super_admin');
   const [activeTab, setActiveTab] = useState('company');
   const [companySettings, setCompanySettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -122,6 +125,7 @@ export const SettingsPage: React.FC = () => {
           ) : activeTab === 'security' ? (
             <div className="flex flex-col gap-5">
               <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider">Security & Permissions Policy</h3>
+              {admin && <Access/>}
               <div className="flex items-center gap-4 p-4 border border-slate-100 dark:border-slate-800 rounded-2xl bg-slate-50/50 dark:bg-slate-900/30">
                 <ShieldCheck className="h-10 w-10 text-emerald-500 shrink-0" />
                 <div className="flex flex-col">

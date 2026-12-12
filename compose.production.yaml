@@ -57,6 +57,12 @@ services:
       JWT_REFRESH_SECRET: ${SERVICE_PASSWORD_64_CRMREFRESH}
       CRM_ADMIN_EMAIL: ${CRM_ADMIN_EMAIL:-admin@urdigix.com}
       CRM_ADMIN_PASSWORD: ${SERVICE_PASSWORD_64_CRMADMIN}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
     expose:
       - "3001"
     depends_on:
@@ -81,6 +87,39 @@ services:
       retries: 10
     restart: unless-stopped
 
+  backup:
+    profiles: ["scheduled-backup"]
+    image: postgres:16-bookworm
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGHOST: database
+      PGUSER: urdigix
+      PGDATABASE: urdigix
+      PGPASSWORD: ${SERVICE_PASSWORD_64_CRMDB}
+    volumes:
+      - crm_backups:/backups
+      - crm_uploads:/uploads:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        while true; do
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          work=/backups/.pending-$$stamp
+          mkdir "$$work"
+          pg_dump --format=custom --file="$$work/crm.dump"
+          pg_restore --list "$$work/crm.dump" >/dev/null
+          tar -czf "$$work/uploads.tgz" -C /uploads .
+          (cd "$$work" && sha256sum crm.dump uploads.tgz > SHA256SUMS)
+          mv "$$work" "/backups/snapshot-$$stamp"
+          echo "Completed CRM backup $$stamp"
+          sleep 86400
+        done
+    restart: unless-stopped
+
 volumes:
+  crm_backups:
   crm_uploads:
   crm_database:

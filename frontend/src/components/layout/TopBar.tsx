@@ -1,3 +1,6 @@
+import {notificationService} from '../../services/dataService';
+import type {Notification} from '../../types';
+import toast from 'react-hot-toast';
 import React, { useState } from 'react';
 import { useAppStore } from '../../store/useStore';
 import { Bell, Sun, Moon, Search, Plus, Mail } from 'lucide-react';
@@ -8,6 +11,20 @@ export const TopBar: React.FC = () => {
   const theme = useAppStore((state) => state.theme);
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const user = useAppStore((state) => state.user);
+  const [notes,setNotes]=useState<Notification[]|null>(null);
+  const [open,setOpen]=useState(false);
+  async function loadNotes(){
+    try {setNotes(await notificationService.getAll());}
+    catch {setNotes(null);toast.error('Unable to load notifications.');}
+  }
+  React.useEffect(()=>{void loadNotes();},[]);
+  async function mark(id?:string){
+    try {
+      if(id) await notificationService.markAsRead(id);
+      else await notificationService.markAllRead();
+      await loadNotes();
+    } catch {toast.error('Could not mark notifications as read.');}
+  }
   const [search, setSearch] = useState('');
 
   return (
@@ -42,10 +59,20 @@ export const TopBar: React.FC = () => {
         </button>
 
         {/* Notifications */}
-        <button className="relative p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+        <button aria-label="Notifications" aria-expanded={open} onClick={()=>{if(!open) void loadNotes();setOpen(!open)}} className="relative p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
           <Bell className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-rose-500 rounded-full" />
+          {notes?.some(n=>!n.read) && <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-rose-500 rounded-full" />}
         </button>
+
+        {open && <section className="absolute right-2 top-full bg-white dark:bg-slate-900 rounded-xl shadow-lg max-h-80 overflow-auto p-4 w-80 max-w-[92vw]">
+          <h3>Notifications</h3>
+          {!notes ? 'Notifications unavailable' : !notes.length ? 'No notifications' : <>
+            <button onClick={()=>mark()}>Mark all as read</button>
+            {notes.map(n=><button className="block text-left py-2 w-full" key={n.id} disabled={n.read} onClick={()=>mark(n.id)}>
+              <span className={n.read?'':'font-bold'}>{n.title}</span><p>{n.message}</p>
+            </button>)}
+          </>}
+        </section>}
 
         {/* Messages */}
         <button className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">

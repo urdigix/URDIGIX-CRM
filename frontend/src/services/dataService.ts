@@ -16,7 +16,7 @@ import type {
   ProjectReport,
   RecentProject,
   RevenueReport,
-  RolePermission,
+
   Task,
   TaskReport,
   User,
@@ -28,7 +28,21 @@ type ApiEnvelope<T> = {
   message?: string;
 };
 
-const unwrap = <T>(response: { data: ApiEnvelope<T> }) => response.data.data;
+const unwrap = <T>(response: { data: ApiEnvelope<T> }) => {
+  if (!response.data.success) throw new Error(response.data.message || 'Request failed');
+  return response.data.data;
+};
+
+async function download(path: string, name: string) {
+  const response = await api.get<Blob>(path,{responseType:'blob'});
+  if (!['application/octet-stream','application/pdf'].includes(response.data.type.split(';')[0]))
+    throw new Error('Unexpected download response');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(response.data);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
 
 const toIsoDate = (value?: string | Date | null) => {
   if (!value) return '';
@@ -128,10 +142,6 @@ const fromApiPaymentMethod = (method?: string | null): Payment['method'] => {
   return map[method || ''] || 'bank_transfer';
 };
 
-const unsupported = (feature: string) => {
-  throw new Error(`${feature} is not available from the API yet.`);
-};
-
 const mapUser = (user: any): User => {
   const role = (user.role || user.roles?.[0] || 'employee').toLowerCase();
   return {
@@ -215,29 +225,31 @@ const resolveClientId = async (clientName?: string, clientId?: string) => {
   if (clientId) return clientId;
   const clients = await clientService.getAll();
   const normalized = (clientName || '').trim().toLowerCase();
-  const client = clients.find((item) => item.company.toLowerCase() === normalized || item.name.toLowerCase() === normalized);
-  if (!client) {
+  const matches = clients.filter((item) => item.company.toLowerCase() === normalized || item.name.toLowerCase() === normalized);
+  if (matches.length !== 1) {
     throw new Error('Create the client first, then use the exact client name.');
   }
-  return client.id;
+  return matches[0].id;
 };
 
 const resolveProjectId = async (projectName?: string, projectId?: string) => {
   if (projectId) return projectId;
   const projects = await projectService.getAll();
   const normalized = (projectName || '').trim().toLowerCase();
-  const project = projects.find((item) => item.name.toLowerCase() === normalized);
-  if (!project) {
+  const matches = projects.filter((item) => item.name.toLowerCase() === normalized);
+  if (matches.length !== 1) {
     throw new Error('Create the project first, then use the exact project name.');
   }
-  return project.id;
+  return matches[0].id;
 };
 
 const resolveInvoiceId = async (invoiceNumber?: string, invoiceId?: string) => {
   if (invoiceId) return invoiceId;
   if (!invoiceNumber) return undefined;
   const invoices = await invoiceService.getAll();
-  return invoices.find((item) => item.invoiceNumber.toLowerCase() === invoiceNumber.toLowerCase())?.id;
+  const matches = invoices.filter(item => item.invoiceNumber.toLowerCase() === invoiceNumber.trim().toLowerCase());
+  if (matches.length !== 1) throw new Error('Select a unique invoice');
+  return matches[0].id;
 };
 
 const mapTask = (task: any): Task => ({
@@ -394,8 +406,8 @@ export const authService = {
     const auth = unwrap(response);
     return { user: mapUser(auth.user), token: auth.token, refreshToken: auth.refreshToken };
   },
-  forgotPassword: async () => unsupported('Password reset'),
-  resetPassword: async () => unsupported('Password reset'),
+  forgotPassword: async (email:string) => unwrap(await api.post<ApiEnvelope<void>>('/auth/forgot-password',{email})),
+  resetPassword: async (token:string,password:string) => unwrap(await api.post<ApiEnvelope<void>>('/auth/reset-password',{token,password})),
   getProfile: async () => mapUser(unwrap(await api.get<ApiEnvelope<any>>('/auth/me'))),
 };
 
@@ -413,11 +425,24 @@ export const dashboardService = {
       paymentsTrend: 0,
     };
   },
-  getChartData: async (): Promise<DashboardChartData> => ({
-    projectsOverview: [],
-    tasksOverview: [],
-    revenueOverview: [],
-  }),
+  getChartData: async (): Promise<DashboardChartData> => {
+    const [projects,tasks,payments]=await Promise.all([projectService.getAll(),taskService.getAll(),paymentService.getAll()]);
+    const months:Record<string,number>={}, totals:Record<string,number>={}, statuses:Record<string,number>={};
+    for (const p of projects) {
+      const key=p.createdAt.slice(0,7);
+      months[key]=(months[key]||0)+1;
+    }
+    for (const t of tasks) statuses[t.status]=(statuses[t.status]||0)+1;
+    for (const p of payments.filter(p=>p.status==='completed')) {
+      const key=p.date.slice(0,7);
+      totals[key]=(totals[key]||0)+p.amount;
+    }
+    return {
+      projectsOverview:Object.entries(months).sort().map(([month,projects])=>({month,projects})),
+      tasksOverview:Object.entries(statuses).map(([name,value],i)=>({name,value,color:['#2563eb','#10b981','#eab308','#f97316','#9333ea','#64748b'][i%6]})),
+      revenueOverview:Object.entries(totals).sort().map(([month,revenue])=>({month,revenue}))
+    };
+  },
   getRecentProjects: async (): Promise<RecentProject[]> => {
     const projects = await projectService.getAll();
     return projects.slice(0, 5).map((project) => ({
@@ -557,8 +582,9 @@ export const invoiceService = {
       )
     );
   },
-  update: async () => unsupported('Invoice update'),
-  delete: async () => unsupported('Invoice delete'),
+  update: async (id:string,dueDate:string) => unwrap(await api.put<ApiEnvelope<any>>('/invoices/'+id,{dueDate})),
+  pdf: (id:string) => download('/invoices/'+id+'/pdf','invoice-'+id+'.pdf'),
+  delete: async (id:string) => unwrap(await api.delete<ApiEnvelope<any>>('/invoices/'+id)),
 };
 
 export const paymentService = {
@@ -606,11 +632,13 @@ export const employeeService = {
         })
       )
     ),
-  update: async () => unsupported('Employee update'),
-  delete: async () => unsupported('Employee delete'),
+  update: async (id:string,fields:Partial<Employee>) => unwrap(await api.put<ApiEnvelope<any>>('/employees/'+id,fields)),
+  delete: async (id:string) => unwrap(await api.delete<ApiEnvelope<any>>('/employees/'+id)),
 };
 
 export const documentService = {
+  newVersion: async (id:string,data:FormData)=>unwrap(await api.post<ApiEnvelope<any>>('/documents/'+id+'/versions',data,{headers:{'Content-Type':'multipart/form-data'}})),
+  download: (id:string,name:string) => download('/documents/'+id+'/download',name),
   getAll: async () => unwrap(await api.get<ApiEnvelope<any[]>>('/documents')).map(mapDocument),
   getByFolder: async (folderId?: string) => (await documentService.getAll()).filter((doc) => (folderId ? doc.parentId === folderId : !doc.parentId)),
   upload: async (data: any) => {
@@ -636,23 +664,23 @@ export const documentService = {
 export const calendarService = {
   getEvents: async () => unwrap(await api.get<ApiEnvelope<any[]>>('/calendar')).map(mapCalendarEvent),
   getAll: async () => calendarService.getEvents(),
-  createEvent: async (data: Partial<CalendarEvent>) =>
+  createEvent: async (data: Partial<CalendarEvent>, id?:string) =>
     mapCalendarEvent(
       unwrap(
-        await api.post<ApiEnvelope<any>>('/calendar', {
+        await api.request<ApiEnvelope<any>>({url:id ? '/calendar/'+id : '/calendar', method:id?'put':'post',data:{
           title: data.title,
           description: data.description,
           type: toApiEnum(data.type || 'meeting'),
-          startTime: data.start,
-          endTime: data.end,
+          startTime: new Date(data.start!).toISOString(),
+          endTime: new Date(data.end!).toISOString(),
           isAllDay: data.allDay || false,
           location: data.location || undefined,
           color: data.color || undefined,
-        })
+        }})
       )
     ),
-  updateEvent: async () => unsupported('Calendar event update'),
-  deleteEvent: async () => unsupported('Calendar event delete'),
+  updateEvent: (id:string,data:Partial<CalendarEvent>) => calendarService.createEvent(data,id),
+  deleteEvent: async (id:string) => unwrap(await api.delete<ApiEnvelope<any>>('/calendar/'+id)),
   create: async (data: Partial<CalendarEvent>) => calendarService.createEvent(data),
 };
 
@@ -676,9 +704,11 @@ export const reportService = {
     const totalRevenue = payments.filter((payment) => payment.status === 'completed').reduce((sum, payment) => sum + payment.amount, 0);
     return {
       totalRevenue,
-      totalExpenses: 0,
-      netProfit: totalRevenue,
-      monthlyRevenue: [],
+      monthlyRevenue: Object.entries(payments.filter(p=>p.status==='completed').reduce<Record<string,number>>((groups,p)=>{
+        const month=p.date.slice(0,7);
+        groups[month]=(groups[month]||0)+p.amount;
+        return groups;
+      },{})).sort().map(([month,revenue])=>({month,revenue})),
       topClients: clients
         .map((client) => ({
           name: client.company,
@@ -744,7 +774,7 @@ export const settingsService = {
     ...unwrap(await api.get<ApiEnvelope<Partial<CompanySettings>>>('/settings/company')),
   }),
   updateCompanySettings: async (data: Partial<CompanySettings>) => unwrap(await api.put<ApiEnvelope<Partial<CompanySettings>>>('/settings/company', data)),
-  getRolePermissions: async (): Promise<RolePermission[]> => [],
-  updateRolePermissions: async () => unsupported('Role permission update'),
-  getUsers: async (): Promise<User[]> => [],
+  getRolePermissions: async () => unwrap(await api.get<ApiEnvelope<any>>('/settings/access')),
+  updateRolePermissions: async (fields:object) => unwrap(await api.put<ApiEnvelope<any>>('/settings/access',fields)),
+  getUsers: async (): Promise<User[]> => (await settingsService.getRolePermissions()).users.map((u:any)=>mapUser({...u,roles:[]})),
 };

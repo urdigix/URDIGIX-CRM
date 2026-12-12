@@ -66,8 +66,18 @@ export const InvoicesPage: React.FC = () => {
     }
   };
 
-  const handleDownloadPDF = (invNumber: string) => {
-    toast.success(`Downloading PDF for ${invNumber}...`);
+  const changeInvoice = async (row:any,cancel:boolean) => {
+    try {
+      if (cancel) {
+        if (!confirm('Cancel unpaid invoice '+row.invoiceNumber+'?')) return;
+        await invoiceService.delete(row.id);
+      } else {
+        const date=prompt('New due date (YYYY-MM-DD)',row.dueDate);
+        if (!date) return;
+        await invoiceService.update(row.id,date);
+      }
+      await fetchInvoices();
+    } catch { toast.error('Unable to change invoice. Check the date and payment status.'); }
   };
 
   const columns = [
@@ -81,14 +91,17 @@ export const InvoicesPage: React.FC = () => {
     {
       header: 'Actions',
       accessor: (row: any) => (
+        <div className="flex gap-2">
+          <button onClick={() => changeInvoice(row,false)}>Due date</button>
+          <button onClick={() => changeInvoice(row,true)}>Cancel</button>
         <Button
           variant="outline"
           size="sm"
-          onClick={() => handleDownloadPDF(row.invoiceNumber)}
+          onClick={() => invoiceService.pdf(row.id).catch(()=>toast.error('PDF download failed.'))}
           icon={<Download className="h-3.5 w-3.5" />}
         >
           PDF
-        </Button>
+        </Button></div>
       ),
     },
   ];

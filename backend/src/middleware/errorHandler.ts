@@ -22,7 +22,7 @@ export const errorHandler = (
       res.status(409).json({
         success: false,
         message: 'Unique constraint violation. A record with this value already exists.',
-        errors: err.meta,
+
       });
       return;
     }
@@ -35,6 +35,11 @@ export const errorHandler = (
     }
   }
 
+  if (statusCode >= 500) {
+    console.error('CRM request failure', req.method, req.route?.path, err.name);
+    message = 'Internal server error';
+    errors = null;
+  }
   res.status(statusCode).json({
     success: false,
     message,

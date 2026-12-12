@@ -26,4 +26,4 @@ ENV NODE_ENV=production PORT=3001 UPLOAD_DIR=/app/uploads WEB_ROOT=/app/web
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && npm run seed && exec node dist/index.js"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/index.js"]

@@ -4,7 +4,7 @@ export interface User {
   firstName: string;
   lastName: string;
   email: string;
-  role: 'admin' | 'manager' | 'employee' | 'viewer';
+  role: 'super_admin' | 'admin' | 'manager' | 'employee' | 'viewer';
   avatar?: string;
   phone?: string;
   department?: string;
@@ -265,9 +265,8 @@ export interface ReportData {
 
 export interface RevenueReport {
   totalRevenue: number;
-  totalExpenses: number;
-  netProfit: number;
-  monthlyRevenue: { month: string; revenue: number; expenses: number }[];
+
+  monthlyRevenue: { month: string; revenue: number; expenses?: number }[];
   topClients: { name: string; revenue: number }[];
 }
 
@@ -307,7 +306,7 @@ export interface DashboardStats {
 export interface DashboardChartData {
   projectsOverview: { month: string; projects: number }[];
   tasksOverview: { name: string; value: number; color: string }[];
-  revenueOverview: { month: string; revenue: number; expenses: number }[];
+  revenueOverview: { month: string; revenue: number; expenses?: number }[];
 }
 
 export interface RecentProject {

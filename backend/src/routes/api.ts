@@ -1,3 +1,7 @@
+import { ClientStatus, ProjectStatus, ProjectPriority, TaskStatus, TaskPriority } from '@prisma/client';
+import security from './security';
+import { randomUUID, createHash } from 'node:crypto';
+import { PaymentMethod, Prisma, EventType } from '@prisma/client';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -9,11 +13,13 @@ import { validateRequest } from '../middleware/validate';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/token';
 import { generateInvoicePDF } from '../utils/pdf';
 import { logActivity } from '../middleware/auditLog';
-import { upload } from '../middleware/upload';
+import { upload, fileType } from '../middleware/upload';
 import fs from 'fs';
 import path from 'path';
 
 const router = Router();
+router.use(security);
+const sessionHash = (token:string) => createHash('sha256').update(token).digest('hex');
 
 const companyProfile = z.object({
   name: z.string().max(250), email: z.string().max(320),
@@ -36,11 +42,11 @@ router.put('/settings/company', authenticate, checkPermission('settings', 'updat
       return;
     }
     const value = JSON.stringify(result.data);
-    await prisma.setting.upsert({
+    await prisma.$transaction([prisma.setting.upsert({
       where: { id: profileId },
       create: { id: profileId, group: 'company', key: 'profile', type: 'json', value },
       update: { value },
-    });
+    }),prisma.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Setting',entityId:profileId,description:'Saved company profile'}})]);
     res.json({ success: true, data: result.data });
   } catch (error) { next(error); }
 });
@@ -76,13 +82,13 @@ router.post('/auth/login', validateRequest(loginSchema), async (req, res, next) 
     }
 
     const roles = user.roles.map((ur) => ur.role.name);
-    const accessToken = signAccessToken({ userId: user.id, email: user.email, roles });
-    const refreshToken = signRefreshToken({ userId: user.id });
+    const refreshToken = signRefreshToken({ userId: user.id, nonce: randomUUID() });
+    const accessToken = signAccessToken({ userId: user.id, email: user.email, roles , session: sessionHash(refreshToken) });
 
     // Save refresh token
     await prisma.user.update({
       where: { id: user.id },
-      data: { refreshToken, lastLoginAt: new Date() },
+      data: { refreshToken: sessionHash(refreshToken), lastLoginAt: new Date() },
     });
 
     res.json({
@@ -167,12 +173,12 @@ router.post('/auth/register', validateRequest(registerSchema), async (req, res, 
     });
 
     const roles = [dbRole.name];
-    const accessToken = signAccessToken({ userId: user.id, email: user.email, roles });
-    const refreshToken = signRefreshToken({ userId: user.id });
+    const refreshToken = signRefreshToken({ userId: user.id, nonce: randomUUID() });
+    const accessToken = signAccessToken({ userId: user.id, email: user.email, roles , session: sessionHash(refreshToken) });
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { refreshToken },
+      data: { refreshToken: sessionHash(refreshToken) },
     });
 
     res.status(201).json({
@@ -197,14 +203,14 @@ router.post('/auth/register', validateRequest(registerSchema), async (req, res, 
 router.post('/auth/refresh', async (req, res, next) => {
   try {
     const { refreshToken } = req.body;
-    if (!refreshToken) {
+    if (typeof refreshToken !== 'string' || !refreshToken) {
       res.status(400).json({ success: false, message: 'Refresh token is required.' });
       return;
     }
 
     const decoded = verifyRefreshToken(refreshToken);
     const user = await prisma.user.findFirst({
-      where: { id: decoded.userId, refreshToken, deletedAt: null },
+      where: { id: decoded.userId, refreshToken: sessionHash(refreshToken), isActive:true, deletedAt: null },
       include: { roles: { include: { role: true } } },
     });
 
@@ -214,12 +220,12 @@ router.post('/auth/refresh', async (req, res, next) => {
     }
 
     const roles = user.roles.map((ur) => ur.role.name);
-    const newAccessToken = signAccessToken({ userId: user.id, email: user.email, roles });
-    const newRefreshToken = signRefreshToken({ userId: user.id });
+    const newRefreshToken = signRefreshToken({ userId: user.id, nonce: randomUUID() });
+    const newAccessToken = signAccessToken({ userId: user.id, email: user.email, roles , session: sessionHash(newRefreshToken) });
 
     await prisma.user.update({
-      where: { id: user.id },
-      data: { refreshToken: newRefreshToken },
+      where: { id: user.id, refreshToken: sessionHash(refreshToken) },
+      data: { refreshToken: sessionHash(newRefreshToken) },
     });
 
     res.json({
@@ -265,7 +271,7 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
 router.post('/auth/logout', authenticate, async (req, res, next) => {
   try {
     await prisma.user.update({
-      where: { id: req.user?.userId },
+      where: { id: req.user?.userId,refreshToken:req.user!.session },
       data: { refreshToken: null },
     });
     res.json({ success: true, message: 'Logged out successfully.' });
@@ -277,6 +283,26 @@ router.post('/auth/logout', authenticate, async (req, res, next) => {
 // ==========================================
 // 2. CLIENT MANAGEMENT MODULE
 // ==========================================
+
+const short = z.string().trim().max(250);
+const title = short.min(1);
+const optionalDate = z.string().pipe(z.coerce.date()).optional();
+const optionalId = z.string().uuid().optional();
+const clientInput = z.object({
+  companyName:title,contactPerson:short,email:z.string().email().max(320),phone:short.optional(),
+  website:z.string().max(2048).optional(),address:z.string().max(2000).optional(),city:short.optional(),
+  state:short.optional(),country:short.optional(),postalCode:short.optional(),gstNumber:short.optional(),
+  industry:short.optional(),notes:z.string().max(5000).optional(),status:z.nativeEnum(ClientStatus).optional()
+}).strict();
+const common = {description:z.string().max(10000).optional(),tags:z.array(short).max(100).optional(),
+  estimatedHours:z.number().nonnegative().optional(),startDate:optionalDate};
+const projectInput = z.object({...common,name:title,clientId:z.string().uuid(),managerId:optionalId,
+  endDate:optionalDate,deadline:optionalDate,budget:z.number().nonnegative().optional(),
+  status:z.nativeEnum(ProjectStatus).optional(),priority:z.nativeEnum(ProjectPriority).optional()
+}).strict();
+const taskInput = z.object({...common,title,projectId:z.string().uuid(),dueDate:optionalDate,
+  assigneeId:optionalId,status:z.nativeEnum(TaskStatus).optional(),priority:z.nativeEnum(TaskPriority).optional()
+}).strict();
 
 router.get('/clients', authenticate, checkPermission('clients', 'read'), async (req, res, next) => {
   try {
@@ -292,18 +318,17 @@ router.get('/clients', authenticate, checkPermission('clients', 'read'), async (
 
 router.post('/clients', authenticate, checkPermission('clients', 'create'), async (req, res, next) => {
   try {
-    const client = await prisma.$transaction(async (tx) => {
-      const saved = await tx.client.create({ data: req.body });
-      await tx.activityLog.create({ data: {
-        userId: req.user!.userId, action: 'CREATE', entityType: 'Client',
-        entityId: saved.id, description: 'Created client',
-      } });
+    const parsed = clientInput.safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid client input.'});
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.client.create({data:parsed.data as Prisma.ClientUncheckedCreateInput});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Client',
+        entityId:saved.id,description:'Create client'}});
       return saved;
     });
-    res.status(201).json({ success: true, data: client });
-  } catch (error) {
-    next(error);
-  }
+    res.status(201).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.get('/clients/:id', authenticate, checkPermission('clients', 'read'), async (req, res, next) => {
@@ -324,26 +349,29 @@ router.get('/clients/:id', authenticate, checkPermission('clients', 'read'), asy
 
 router.put('/clients/:id', authenticate, checkPermission('clients', 'update'), async (req, res, next) => {
   try {
-    const client = await prisma.client.update({
-      where: { id: req.params.id },
-      data: req.body,
+    const parsed = clientInput.partial().safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid client input.'});
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.client.update({where:{id:req.params.id,deletedAt:null},data:parsed.data});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Client',
+        entityId:saved.id,description:'Update client'}});
+      return saved;
     });
-    res.json({ success: true, data: client });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.delete('/clients/:id', authenticate, checkPermission('clients', 'delete'), async (req, res, next) => {
   try {
-    await prisma.client.update({
-      where: { id: req.params.id },
-      data: { deletedAt: new Date() },
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.client.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Client',
+        entityId:saved.id,description:'Delete client'}});
+      return saved;
     });
-    res.json({ success: true, message: 'Client soft-deleted successfully.' });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 // ==========================================
@@ -365,13 +393,18 @@ router.get('/projects', authenticate, checkPermission('projects', 'read'), async
 
 router.post('/projects', authenticate, checkPermission('projects', 'create'), async (req, res, next) => {
   try {
-    const project = await prisma.project.create({
-      data: req.body,
+    const parsed = projectInput.safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid project input.'});
+    const data = await prisma.$transaction(async tx => {
+      if(parsed.data.clientId) await tx.client.findFirstOrThrow({where:{id:parsed.data.clientId,deletedAt:null}});
+      const saved = await tx.project.create({data:parsed.data as Prisma.ProjectUncheckedCreateInput});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Project',
+        entityId:saved.id,description:'Create project'}});
+      return saved;
     });
-    res.status(201).json({ success: true, data: project });
-  } catch (error) {
-    next(error);
-  }
+    res.status(201).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.get('/projects/:id', authenticate, checkPermission('projects', 'read'), async (req, res, next) => {
@@ -392,26 +425,30 @@ router.get('/projects/:id', authenticate, checkPermission('projects', 'read'), a
 
 router.put('/projects/:id', authenticate, checkPermission('projects', 'update'), async (req, res, next) => {
   try {
-    const project = await prisma.project.update({
-      where: { id: req.params.id },
-      data: req.body,
+    const parsed = projectInput.partial().safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid project input.'});
+    const data = await prisma.$transaction(async tx => {
+      if(parsed.data.clientId) await tx.client.findFirstOrThrow({where:{id:parsed.data.clientId,deletedAt:null}});
+      const saved = await tx.project.update({where:{id:req.params.id,deletedAt:null},data:parsed.data});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Project',
+        entityId:saved.id,description:'Update project'}});
+      return saved;
     });
-    res.json({ success: true, data: project });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.delete('/projects/:id', authenticate, checkPermission('projects', 'delete'), async (req, res, next) => {
   try {
-    await prisma.project.update({
-      where: { id: req.params.id },
-      data: { deletedAt: new Date() },
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.project.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Project',
+        entityId:saved.id,description:'Delete project'}});
+      return saved;
     });
-    res.json({ success: true, message: 'Project soft-deleted successfully.' });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 // ==========================================
@@ -433,52 +470,61 @@ router.get('/tasks', authenticate, checkPermission('tasks', 'read'), async (req,
 
 router.post('/tasks', authenticate, checkPermission('tasks', 'create'), async (req, res, next) => {
   try {
-    const task = await prisma.task.create({
-      data: {
-        ...req.body,
-        creatorId: req.user!.userId,
-      },
+    const parsed = taskInput.safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid task input.'});
+    const data = await prisma.$transaction(async tx => {
+      if(parsed.data.projectId) await tx.project.findFirstOrThrow({where:{id:parsed.data.projectId,deletedAt:null}});
+      const saved = await tx.task.create({data:{...parsed.data,creatorId:req.user!.userId} as Prisma.TaskUncheckedCreateInput});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Task',
+        entityId:saved.id,description:'Create task'}});
+      return saved;
     });
-    res.status(201).json({ success: true, data: task });
-  } catch (error) {
-    next(error);
-  }
+    res.status(201).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.put('/tasks/:id', authenticate, checkPermission('tasks', 'update'), async (req, res, next) => {
   try {
-    const task = await prisma.task.update({
-      where: { id: req.params.id },
-      data: req.body,
+    const parsed = taskInput.partial().safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid task input.'});
+    const data = await prisma.$transaction(async tx => {
+      if(parsed.data.projectId) await tx.project.findFirstOrThrow({where:{id:parsed.data.projectId,deletedAt:null}});
+      const saved = await tx.task.update({where:{id:req.params.id,deletedAt:null},data:parsed.data});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Task',
+        entityId:saved.id,description:'Update task'}});
+      return saved;
     });
-    res.json({ success: true, data: task });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.patch('/tasks/:id/status', authenticate, checkPermission('tasks', 'update'), async (req, res, next) => {
   try {
-    const task = await prisma.task.update({
-      where: { id: req.params.id },
-      data: { status: req.body.status },
+    const parsed = taskInput.pick({status:true}).required().safeParse(req.body);
+    if (!parsed.success || !Object.keys(parsed.data).length)
+      return void res.status(400).json({success:false,message:'Invalid task input.'});
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.task.update({where:{id:req.params.id,deletedAt:null},data:parsed.data});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Task',
+        entityId:saved.id,description:'Update task'}});
+      return saved;
     });
-    res.json({ success: true, data: task });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 router.delete('/tasks/:id', authenticate, checkPermission('tasks', 'delete'), async (req, res, next) => {
   try {
-    await prisma.task.update({
-      where: { id: req.params.id },
-      data: { deletedAt: new Date() },
+    const data = await prisma.$transaction(async tx => {
+      const saved = await tx.task.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Task',
+        entityId:saved.id,description:'Delete task'}});
+      return saved;
     });
-    res.json({ success: true, message: 'Task soft-deleted successfully.' });
-  } catch (error) {
-    next(error);
-  }
+    res.status(200).json({success:true,data});
+  } catch(error) {next(error);}
 });
 
 // ==========================================
@@ -498,23 +544,59 @@ router.get('/invoices', authenticate, checkPermission('invoices', 'read'), async
   }
 });
 
-router.post('/invoices', authenticate, checkPermission('invoices', 'create'), async (req, res, next) => {
+const dateInput = z.string().pipe(z.coerce.date());
+const money = z.number().finite().nonnegative().max(9999999999999.99).multipleOf(0.01);
+const invoiceInput = z.object({
+  invoiceNumber: z.string().trim().min(1).max(100), clientId: z.string().uuid(),
+  projectId: z.string().uuid().optional(), issueDate: dateInput, dueDate: dateInput,
+  subtotal: money, totalAmount: money, paidAmount: z.literal(0).optional(),
+  status: z.enum(['DRAFT','SENT']).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  notes: z.string().max(5000).optional(),
+  items: z.array(z.object({ description: z.string().min(1).max(1000), quantity: z.number().positive(),
+    unitPrice: money, totalPrice: money }).strict()).min(1).max(500)
+}).strict().refine(v => v.dueDate >= v.issueDate && v.totalAmount === v.subtotal &&
+  v.items.every(x => new Prisma.Decimal(x.quantity).mul(x.unitPrice).toDecimalPlaces(2).eq(x.totalPrice)) &&
+  v.items.reduce((sum,x) => sum.plus(x.totalPrice),new Prisma.Decimal(0)).eq(v.totalAmount));
+
+router.post('/invoices', authenticate, checkPermission('invoices','create'), async (req,res,next) => {
   try {
-    const { items, ...invoiceData } = req.body;
-    const invoice = await prisma.invoice.create({
-      data: {
-        ...invoiceData,
-        items: {
-          create: items,
-        },
-      },
-      include: { items: true },
+    const parsed = invoiceInput.safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ success:false, message:'Invalid invoice dates, items or totals.' });
+    const { items, ...fields } = parsed.data;
+    const data = await prisma.$transaction(async tx => {
+      await tx.client.findFirstOrThrow({where:{id:fields.clientId, deletedAt:null}});
+      if (fields.projectId) await tx.project.findFirstOrThrow({where:{id:fields.projectId, clientId:fields.clientId, deletedAt:null}});
+      const invoice = await tx.invoice.create({data:{...fields,items:{create:items}} as Prisma.InvoiceUncheckedCreateInput,include:{items:true}});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Invoice',entityId:invoice.id,description:'Created invoice'}});
+      return invoice;
     });
-    res.status(201).json({ success: true, data: invoice });
-  } catch (error) {
-    next(error);
-  }
+    res.status(201).json({success:true,data});
+  } catch(error) { next(error); }
 });
+
+router.put('/invoices/:id', authenticate, checkPermission('invoices','update'), changeInvoice);
+router.delete('/invoices/:id', authenticate, checkPermission('invoices','delete'), changeInvoice);
+async function changeInvoice(req: import('express').Request,res: import('express').Response,next: import('express').NextFunction) {
+  try {
+    const cancel = req.method === 'DELETE';
+    const due = cancel ? null : dateInput.safeParse(req.body?.dueDate);
+    if (due && !due.success) return void res.status(400).json({success:false,message:'Invalid due date.'});
+    const data = await prisma.$transaction(async tx => {
+      const invoice = await tx.invoice.update({
+        where:{id:req.params.id,deletedAt:null,paidAmount:0,status:{in:['DRAFT','SENT','VIEWED','OVERDUE']},
+          payments:{none:{status:{in:['COMPLETED','PENDING']}}}, ...(due?.success ? {issueDate:{lte:due.data}} : {})},
+        data:due?.success ? {dueDate:due.data} : {status:'CANCELLED'}
+      });
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Invoice',entityId:invoice.id,
+        description:cancel ? 'Cancelled invoice' : 'Changed invoice due date'}});
+      return invoice;
+    },{isolationLevel:'Serializable'});
+    res.json({success:true,data});
+  } catch(error) {
+    if (['P2025','P2034'].includes(error.code)) res.status(409).json({success:false,message:'Invoice cannot be changed.'});
+    else next(error);
+  }
+}
 
 router.get('/invoices/:id/pdf', authenticate, checkPermission('invoices', 'read'), async (req, res, next) => {
   try {
@@ -530,7 +612,7 @@ router.get('/invoices/:id/pdf', authenticate, checkPermission('invoices', 'read'
 
     const doc = generateInvoicePDF(invoice as any);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=Invoice-${invoice.invoiceNumber}.pdf`);
+    res.setHeader('Content-Disposition', `attachment; filename=Invoice-${invoice.id}.pdf`);
     doc.pipe(res);
   } catch (error) {
     next(error);
@@ -555,128 +637,160 @@ router.get('/payments', authenticate, checkPermission('payments', 'read'), async
 
 router.post('/payments', authenticate, checkPermission('payments', 'create'), async (req, res, next) => {
   try {
-    const payment = await prisma.$transaction(async (tx) => {
-      const saved = await tx.payment.create({ data: req.body });
-      if (saved.invoiceId && saved.status === 'COMPLETED') {
-        const invoice = await tx.invoice.update({
-          where: { id: saved.invoiceId, clientId: saved.clientId, currency: saved.currency, deletedAt: null },
-          data: { paidAmount: { increment: saved.amount } },
-        });
-        await tx.invoice.update({
-          where: { id: invoice.id },
-          data: { status: invoice.paidAmount.gte(invoice.totalAmount) ? 'PAID' : 'PARTIALLY_PAID' },
-        });
+    const parsed = z.object({
+      clientId: z.string().uuid(), invoiceId: z.string().uuid().optional(),
+      transactionId: z.string().trim().min(1).max(150),
+      amount: z.union([z.number(), z.string()]).transform(String)
+        .pipe(z.string().regex(/^\d{1,13}(\.\d{1,2})?$/).refine(v => Number(v) > 0)),
+      currency: z.string().regex(/^[A-Z]{3}$/).default('INR'),
+      method: z.nativeEnum(PaymentMethod), paymentDate: z.string().pipe(z.coerce.date()),
+      status: z.enum(['PENDING','COMPLETED']).default('PENDING'),
+      reference: z.string().max(250).optional(), notes: z.string().max(4000).optional()
+    }).strict().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, message: 'Invalid payment details or transaction ID.' });
+      return;
+    }
+    const data = parsed.data;
+    const conflict = new Error('Payment conflict');
+    const payment = await prisma.$transaction(async tx => {
+      await tx.client.findFirstOrThrow({ where: { id: data.clientId, deletedAt: null } });
+      if (data.invoiceId) {
+        const where: Prisma.InvoiceWhereUniqueInput = { id: data.invoiceId, clientId: data.clientId, currency: data.currency,
+          deletedAt: null, status: { notIn: ['CANCELLED','REFUNDED','PAID'] } };
+        if (data.status === 'COMPLETED') {
+          // UPDATE locks the row. Throwing rolls back the increment on excess or duplicate.
+          const invoice = await tx.invoice.update({ where, data: { paidAmount: { increment: data.amount } } });
+          if (invoice.paidAmount.gt(invoice.totalAmount)) throw conflict;
+          await tx.invoice.update({ where: { id: invoice.id }, data: {
+            status: invoice.paidAmount.eq(invoice.totalAmount) ? 'PAID' : 'PARTIALLY_PAID'
+          } });
+        } else await tx.invoice.findFirstOrThrow({ where });
       }
+      const saved = await tx.payment.create({ data: data as Prisma.PaymentUncheckedCreateInput });
+      await tx.activityLog.create({ data: { userId: req.user!.userId, action: 'CREATE',
+        entityType: 'Payment', entityId: saved.id, description: 'Recorded payment' } });
       return saved;
+    }).catch(error => {
+      if (error === conflict || ['P2002','P2025'].includes(error.code)) return null;
+      throw error;
     });
-
+    if (!payment) {
+      res.status(409).json({ success: false, message: 'Duplicate transaction or incompatible invoice, client or balance.' });
+      return;
+    }
     res.status(201).json({ success: true, data: payment });
-  } catch (error) {
-    next(error);
-  }
+  } catch (error) { next(error); }
 });
 
 // ==========================================
 // 7. EMPLOYEE MANAGEMENT MODULE
 // ==========================================
 
-router.get('/employees', authenticate, checkPermission('employees', 'read'), async (req, res, next) => {
+const employeeFields = z.object({
+  firstName:z.string().trim().min(1).max(100), lastName:z.string().trim().min(1).max(100),
+  email:z.string().email(), phone:z.string().max(40).optional(), department:z.string().max(120).optional(),
+  designation:z.string().max(120).optional(), joiningDate:dateInput, salary:money.optional(),
+  address:z.string().max(500).optional(), city:z.string().max(100).optional(), state:z.string().max(100).optional()
+}).strict();
+const publicEmployee = {id:true,employeeId:true,firstName:true,lastName:true,email:true,phone:true,
+  department:true,designation:true,joiningDate:true,status:true,createdAt:true,city:true,state:true,address:true};
+router.get('/employees', authenticate, checkPermission('employees','read'), async (req,res,next) => {
   try {
-    const employees = await prisma.employee.findMany({
-      where: { deletedAt: null },
-      orderBy: { firstName: 'asc' },
-    });
-    res.json({ success: true, data: employees });
-  } catch (error) {
-    next(error);
-  }
+    const data = await prisma.employee.findMany({where:{deletedAt:null},select:{...publicEmployee,
+      salary:req.user!.roles.some(role => ['SUPER_ADMIN','ADMIN'].includes(role))},orderBy:{firstName:'asc'}});
+    res.json({success:true,data});
+  } catch(error) { next(error); }
 });
-
-router.post('/employees', authenticate, checkPermission('employees', 'create'), async (req, res, next) => {
+router.post('/employees',authenticate,checkPermission('employees','create'),saveEmployee);
+router.put('/employees/:id',authenticate,checkPermission('employees','update'),saveEmployee);
+router.delete('/employees/:id',authenticate,checkPermission('employees','delete'),saveEmployee);
+async function saveEmployee(req: import('express').Request,res: import('express').Response,next: import('express').NextFunction) {
   try {
-    const employee = await prisma.employee.create({
-      data: req.body,
+    const create = req.method === 'POST', archive = req.method === 'DELETE';
+    const parsed = create ? employeeFields.extend({employeeId:z.string().trim().min(1).max(100),status:z.literal('ACTIVE').optional()}).safeParse(req.body)
+      : employeeFields.omit({salary:true}).partial().safeParse(archive ? {} : req.body);
+    if (!parsed.success || (!archive && !Object.keys(parsed.data).length))
+      return void res.status(400).json({success:false,message:'Invalid employee details.'});
+    const data = await prisma.$transaction(async tx => {
+      const employee = create ? await tx.employee.create({data:parsed.data as Prisma.EmployeeUncheckedCreateInput,select:publicEmployee})
+        : await tx.employee.update({where:{id:req.params.id,deletedAt:null},data:archive ? {deletedAt:new Date()} : parsed.data,select:publicEmployee});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:create?'CREATE':archive?'DELETE':'UPDATE',
+        entityType:'Employee',entityId:employee.id,description:archive?'Archived employee':'Saved employee'}});
+      return employee;
     });
-    res.status(201).json({ success: true, data: employee });
-  } catch (error) {
-    next(error);
-  }
-});
+    res.status(create?201:200).json({success:true,data});
+  } catch(error) { next(error); }
+}
 
 // ==========================================
 // 8. DOCUMENT MANAGEMENT MODULE
 // ==========================================
 
-router.get('/documents', authenticate, checkPermission('documents', 'read'), async (req, res, next) => {
+const docSelect = {id:true,name:true,type:true,mimeType:true,size:true,version:true,parentId:true,projectId:true,
+  uploadedById:true,createdAt:true,updatedAt:true,uploadedBy:{select:{firstName:true,lastName:true}}};
+const docFields=z.object({name:title.optional(),parentId:optionalId,projectId:optionalId}).strict();
+router.get('/documents', authenticate, checkPermission('documents','read'), async(req,res,next)=>{
   try {
-    const { projectId } = req.query;
-    const documents = await prisma.document.findMany({
-      where: {
-        deletedAt: null,
-        ...(projectId ? { projectId: projectId as string } : {}),
-      },
-      orderBy: { name: 'asc' },
-    });
-    res.json({ success: true, data: documents });
-  } catch (error) {
-    next(error);
-  }
+    const projectId=optionalId.safeParse(req.query.projectId);
+    if (!projectId.success) return void res.status(400).json({success:false});
+    const data=await prisma.document.findMany({where:{deletedAt:null,projectId:projectId.data},select:docSelect,orderBy:{name:'asc'}});
+    res.json({success:true,data});
+  }catch(error){next(error);}
 });
-
-router.post('/documents/folder', authenticate, checkPermission('documents', 'create'), async (req, res, next) => {
+router.post('/documents/folder',authenticate,checkPermission('documents','create'),saveDocument);
+router.post('/documents/upload',authenticate,checkPermission('documents','create'),upload.single('file') as any,saveDocument);
+router.post('/documents/:id/versions',authenticate,checkPermission('documents','update'),upload.single('file') as any,saveDocument);
+async function saveDocument(req:import('express').Request,res:import('express').Response,next:import('express').NextFunction){
+  const file=req.file;
+  let committed=false;
   try {
-    const { name, parentId, projectId } = req.body;
-    const folder = await prisma.document.create({
-      data: {
-        name,
-        type: 'FOLDER',
-        parentId,
-        projectId,
-        uploadedById: req.user!.userId,
-      },
+    const fields=docFields.safeParse(req.body);
+    const folder=req.route.path==='/documents/folder';
+    const mimeType=file && await fileType(file);
+    if(!fields.success || (folder ? !fields.data.name : !mimeType))
+      return void res.status(400).json({success:false,message:'Invalid file or folder.'});
+    const {parentId,projectId,name}=fields.data;
+    const uploadedById=req.user!.userId;
+    const data=await prisma.$transaction(async tx=>{
+      if(parentId) await tx.document.findFirstOrThrow({where:{id:parentId,type:'FOLDER',deletedAt:null}});
+      if(projectId) await tx.project.findFirstOrThrow({where:{id:projectId,deletedAt:null}});
+      const metadata=file?{size:BigInt(file.size),url:file.path,mimeType}:{};
+      const doc=req.params.id
+        ?await tx.document.update({where:{id:req.params.id,type:'FILE',deletedAt:null,mimeType},data:{...metadata,version:{increment:1}},select:docSelect})
+        :await tx.document.create({data:{...metadata,name:name||path.basename(file.originalname),parentId,projectId,uploadedById,type:folder?'FOLDER':'FILE'},select:docSelect});
+      if(file) await tx.documentVersion.create({data:{documentId:doc.id,version:doc.version,url:file.path,size:BigInt(file.size),uploadedById}});
+      await tx.activityLog.create({data:{userId:uploadedById,action:req.params.id?'UPDATE':'CREATE',entityType:'Document',entityId:doc.id,description:'Saved document'}});
+      return doc;
     });
-    res.status(201).json({ success: true, data: folder });
-  } catch (error) {
-    next(error);
+    committed=true;
+    res.status(201).json({success:true,data});
+  }catch(error){next(error);}
+  finally {
+    if(file && !committed) await fs.promises.unlink(file.path).catch(()=>console.error('Upload cleanup failed'));
   }
-});
+}
 
-router.post('/documents/upload', authenticate, checkPermission('documents', 'create'), upload.single('file') as any, async (req, res, next) => {
+router.get('/documents/:id/download', authenticate, checkPermission('documents', 'read'), async (req, res, next) => {
   try {
-    if (!req.file) {
-      res.status(400).json({ success: false, message: 'No file uploaded.' });
+    const doc = await prisma.document.findFirst({ where: { id: req.params.id, deletedAt: null, type: 'FILE' } });
+    const root = await fs.promises.realpath(process.env.UPLOAD_DIR || './uploads');
+    const file = doc?.url && await fs.promises.realpath(doc.url).catch(() => null);
+    if (!file || path.dirname(file) !== root) {
+      res.status(404).json({ success: false, message: 'Document unavailable.' });
       return;
     }
-
-    const { name, parentId, projectId } = req.body;
-    const doc = await prisma.document.create({
-      data: {
-        name: name || req.file.originalname,
-        type: 'FILE',
-        mimeType: req.file.mimetype,
-        size: BigInt(req.file.size),
-        url: req.file.path,
-        versions: { create: {
-          version: 1, url: req.file.path, size: BigInt(req.file.size), uploadedById: req.user!.userId,
-        } },
-        parentId,
-        projectId,
-        uploadedById: req.user!.userId,
-      },
-    });
-
-    res.status(201).json({ success: true, data: doc });
-  } catch (error) {
-    next(error);
-  }
+    res.set('Cache-Control', 'private, no-store');
+    res.type('application/octet-stream').download(file, path.basename(doc.name));
+  } catch (error) { next(error); }
 });
 
 router.delete('/documents/:id', authenticate, checkPermission('documents', 'delete'), async (req, res, next) => {
   try {
-    await prisma.document.update({
-      where: { id: req.params.id },
-      data: { deletedAt: new Date() },
-    });
+    await prisma.$transaction([
+      prisma.document.update({where:{id:req.params.id,deletedAt:null,children:{none:{deletedAt:null}}},data:{deletedAt:new Date()}}),
+      prisma.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Document',entityId:req.params.id,description:'Archived document'}})
+    ]);
     res.json({ success: true, message: 'Document deleted successfully.' });
   } catch (error) {
     next(error);
@@ -699,19 +813,42 @@ router.get('/calendar', authenticate, async (req, res, next) => {
   }
 });
 
-router.post('/calendar', authenticate, async (req, res, next) => {
+const eventInput = z.object({
+  title: z.string().trim().min(1).max(250), description: z.string().max(5000).optional(),
+  type: z.nativeEnum(EventType).optional(), startTime: z.string().pipe(z.coerce.date()),
+  endTime: z.string().pipe(z.coerce.date()), isAllDay: z.boolean().optional(),
+  location: z.string().max(500).optional(), color: z.string().max(40).optional()
+}).strict().refine(e => e.endTime >= e.startTime);
+
+router.post('/calendar', authenticate, saveEvent);
+router.put('/calendar/:id', authenticate, saveEvent);
+router.delete('/calendar/:id', authenticate, saveEvent);
+
+async function saveEvent(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) {
   try {
-    const event = await prisma.calendarEvent.create({
-      data: {
-        ...req.body,
-        creatorId: req.user!.userId,
-      },
+    const remove = req.method === 'DELETE';
+    const create = req.method === 'POST';
+    const input = remove ? null : eventInput.safeParse(req.body);
+    if (input && !input.success) {
+      res.status(400).json({ success: false, message: 'Invalid event or time range.' });
+      return;
+    }
+    const fields = input?.success ? input.data : { deletedAt: new Date() };
+    const creatorId = req.user!.userId;
+    const data = await prisma.$transaction(async tx => {
+      const event = create
+        ? await tx.calendarEvent.create({ data: { ...fields, creatorId } as Prisma.CalendarEventUncheckedCreateInput })
+        : await tx.calendarEvent.update({ where: { id: req.params.id, creatorId, deletedAt: null }, data: fields });
+      await tx.activityLog.create({ data: { userId: creatorId, action: create ? 'CREATE' : remove ? 'DELETE' : 'UPDATE',
+        entityType: 'CalendarEvent', entityId: event.id, description: 'Calendar event change' } });
+      return event;
     });
-    res.status(201).json({ success: true, data: event });
+    res.status(create ? 201 : 200).json({ success: true, data });
   } catch (error) {
-    next(error);
+    if (error.code === 'P2025') res.status(404).json({ success: false, message: 'Event unavailable.' });
+    else next(error);
   }
-});
+}
 
 // ==========================================
 // 10. NOTIFICATIONS MODULE

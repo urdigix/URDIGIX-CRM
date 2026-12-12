@@ -5,11 +5,13 @@ export interface AccessTokenPayload {
   userId: string;
   email: string;
   roles: string[];
+  session: string;
 }
 
 export interface RefreshTokenPayload {
   userId: string;
   tokenVersion?: number;
+  nonce: string;
 }
 
 export function signAccessToken(payload: AccessTokenPayload): string {

@@ -36,23 +36,33 @@ export const CalendarPage: React.FC = () => {
     fetchEvents();
   }, []);
 
+  const [editing,setEditing]=useState<any>(null);
+  const localTime=(value:string)=>{
+    const d=new Date(value);
+    return new Date(d.getTime()-60000*d.getTimezoneOffset()).toISOString().slice(0,16);
+  };
+  function openForm(ev?:any){
+    setEditing(ev); setTitle(ev?.title||''); setDescription(ev?.description||'');
+    setStart(ev?localTime(ev.start):''); setEnd(ev?localTime(ev.end):'');
+    setLocation(ev?.location||''); setType(ev?.type||'meeting'); setIsAddOpen(true);
+  }
   const handleAddEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await calendarService.create({
+      await calendarService.createEvent({
         title,
         description,
         start,
         end,
-        allDay: false,
+        allDay: editing?.allDay || false,
         type: type as any,
         color: type === 'meeting' ? '#2563eb' : '#ef4444',
         attendees: [],
         location,
-        createdBy: '1',
+
         createdAt: new Date().toISOString().split('T')[0],
-      });
-      toast.success('Event scheduled successfully!');
+      },editing?.id);
+      toast.success('Event saved.');
       setIsAddOpen(false);
       fetchEvents();
       setTitle('');
@@ -71,7 +81,7 @@ export const CalendarPage: React.FC = () => {
         title="Calendar"
         description="Schedule meetings, events, project deadlines, and standups"
         actions={
-          <Button onClick={() => setIsAddOpen(true)} icon={<Plus className="h-4 w-4" />}>
+          <Button onClick={() => openForm()} icon={<Plus className="h-4 w-4" />}>
             Schedule Event
           </Button>
         }
@@ -110,6 +120,12 @@ export const CalendarPage: React.FC = () => {
                       <span className="text-[10px] text-slate-400 font-semibold">{new Date(ev.start).toLocaleString()}</span>
                     </div>
                   </div>
+                  <button onClick={()=>openForm(ev)}>Edit</button>
+                  <button onClick={async()=>{
+                    if (!confirm('Archive this event?')) return;
+                    try { await calendarService.deleteEvent(ev.id); await fetchEvents(); }
+                    catch { toast.error('Only the event creator can archive it.'); }
+                  }}>Archive</button>
                   {ev.location && (
                     <span className="text-xs font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-xl">
                       {ev.location}
@@ -134,7 +150,7 @@ export const CalendarPage: React.FC = () => {
       )}
 
       {/* Schedule Event Modal */}
-      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Schedule Event" size="lg">
+      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title={editing?'Edit Event':'Schedule Event'} size="lg">
         <form onSubmit={handleAddEvent} className="flex flex-col gap-4">
           <Input label="Event Title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Project Demo" required />
           <Input label="Description" value={description} onChange={(e) => setDescription(e.target.value)} required />
@@ -154,13 +170,13 @@ export const CalendarPage: React.FC = () => {
                 <option value="meeting">Meeting</option>
                 <option value="deadline">Deadline</option>
                 <option value="reminder">Reminder</option>
-                <option value="event">Event</option>
+                <option value="other">Event</option>
               </select>
             </div>
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Schedule Event</Button>
+            <Button type="submit">Save Event</Button>
           </div>
         </form>
       </Modal>

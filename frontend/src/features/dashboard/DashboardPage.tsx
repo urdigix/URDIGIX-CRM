@@ -21,16 +21,17 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [s, c, p, a] = await Promise.all([
+        const [s, c, p, a] = await Promise.allSettled([
           dashboardService.getStats(),
           dashboardService.getChartData(),
           dashboardService.getRecentProjects(),
           dashboardService.getRecentActivities(),
         ]);
-        setStats(s);
-        setChartData(c);
-        setRecentProjects(p);
-        setRecentActivities(a);
+        if ([s,c,p,a].some(r=>r.status==='rejected')) toast.error('Some dashboard data is unavailable.');
+        if (s.status==='fulfilled') setStats(s.value);
+        if (c.status==='fulfilled') setChartData(c.value);
+        if (p.status==='fulfilled') setRecentProjects(p.value);
+        if (a.status==='fulfilled') setRecentActivities(a.value);
       } catch (error) {
         toast.error('Failed to load dashboard data.');
       } finally {
@@ -67,28 +68,24 @@ export const DashboardPage: React.FC = () => {
           title="Total Clients"
           value={stats?.totalClients}
           icon={<Users className="h-5 w-5" />}
-          trend={{ value: stats?.clientsTrend, isPositive: true }}
           iconColor="blue"
         />
         <StatCard
           title="Active Projects"
           value={stats?.activeProjects}
           icon={<FolderKanban className="h-5 w-5" />}
-          trend={{ value: stats?.projectsTrend, isPositive: true }}
           iconColor="blue"
         />
         <StatCard
           title="Total Invoices"
           value={stats?.totalInvoices}
           icon={<FileText className="h-5 w-5" />}
-          trend={{ value: stats?.invoicesTrend, isPositive: true }}
           iconColor="orange"
         />
         <StatCard
           title="Pending Payments"
           value={`₹${stats?.pendingPayments.toLocaleString('en-IN')}`}
           icon={<CreditCard className="h-5 w-5" />}
-          trend={{ value: stats?.paymentsTrend, isPositive: false }}
           iconColor="green"
         />
       </div>

@@ -78,7 +78,27 @@ export const EmployeesPage: React.FC = () => {
     }
   };
 
+  async function changeEmployee(row:any,archive:boolean) {
+    try {
+      if (archive) {
+        if (!confirm('Archive '+row.firstName+' '+row.lastName+'?')) return;
+        await employeeService.delete(row.id);
+      } else {
+        const department=prompt('Department',row.department);
+        if (department===null) return;
+        const designation=prompt('Designation',row.designation);
+        if (designation===null) return;
+        await employeeService.update(row.id,{department,designation});
+      }
+      await fetchEmployees();
+    } catch { toast.error('Employee change failed.'); }
+  }
+
   const columns = [
+    {header:'Actions',accessor:(row:any)=><div className="flex gap-2">
+      <button onClick={()=>changeEmployee(row,false)}>Edit</button>
+      <button onClick={()=>changeEmployee(row,true)}>Archive</button>
+    </div>},
     { header: 'Name', accessor: (row: any) => <span className="font-bold">{row.firstName} {row.lastName}</span> },
     { header: 'Email', accessor: 'email' as const },
     { header: 'Department', accessor: 'department' as const },

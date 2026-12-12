@@ -1,3 +1,4 @@
+import api from '../../services/api';
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAppStore } from '../../store/useStore';
@@ -106,7 +107,7 @@ export const Sidebar: React.FC = () => {
         </div>
 
         <button
-          onClick={logout}
+          onClick={async()=>{try {await api.post('/auth/logout');} catch {window.alert('Server logout could not be confirmed.');} finally {logout();}}}
           className="flex items-center gap-4 px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all duration-200"
         >
           <LogOut className="h-5 w-5 shrink-0" />

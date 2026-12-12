@@ -1,3 +1,4 @@
+import {clientService,projectService,reportService} from '../../services/dataService';
 import React, { useState } from 'react';
 import { MessageSquare, X, Send, Sparkles } from 'lucide-react';
 import Button from '../../components/ui/Button';
@@ -22,8 +23,8 @@ export const AIChatWidget: React.FC = () => {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSend = () => {
-    if (!input.trim()) return;
+  const handleSend = async () => {
+    if (loading || !input.trim()) return;
 
     const userMsg: Message = {
       sender: 'user',
@@ -35,30 +36,23 @@ export const AIChatWidget: React.FC = () => {
     setInput('');
     setLoading(true);
 
-    // Simulate AI response
-    setTimeout(() => {
-      let replyText = "I'm sorry, I don't have that data available from the API yet, but I can help you track project budgets and tasks!";
-      const prompt = input.toLowerCase();
-
-      if (prompt.includes('project') || prompt.includes('active')) {
-        replyText = 'Currently, you have 86 active projects. The project with the highest budget is "Mobile Banking App" for HDFC Bank (budget: ₹25,00,000, progress: 42%).';
-      } else if (prompt.includes('client') || prompt.includes('tata')) {
-        replyText = 'You have 128 total clients. Tata Consultancy Services has 8 active projects and is one of your key billing accounts.';
-      } else if (prompt.includes('budget') || prompt.includes('revenue')) {
-        replyText = 'Your annual billing revenue is ₹1,51,00,000 against operation costs of ₹74,00,000, yielding a net profit margin of ₹77,00,000.';
-      } else if (prompt.includes('task') || prompt.includes('completed')) {
-        replyText = 'You have 256 total tasks, of which 128 are Completed (50%), 68 are In Progress (27%), 45 are Pending (18%), and 15 are On Hold (5%).';
+    let text='Ask for client, project or task counts, or completed payment totals.';
+    const query=input.toLowerCase();
+    try {
+      if(query.includes('project')){
+        const projects=await projectService.getAll();
+        text='Active projects: '+projects.filter(p=>p.status==='in_progress').length+' of '+projects.length;
+      } else if(query.includes('client')) {
+        text='Total clients: '+(await clientService.getAll()).length;
+      } else if(query.includes('task')) {
+        const tasks=await reportService.getTaskReport();
+        text='Completed tasks: '+tasks.completed+' of '+tasks.total;
+      } else if(query.includes('revenue')) {
+        text='Completed payments: INR '+(await reportService.getRevenueReport()).totalRevenue.toLocaleString('en-IN');
       }
-
-      const aiMsg: Message = {
-        sender: 'ai',
-        text: replyText,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, aiMsg]);
-      setLoading(false);
-    }, 1000);
+    } catch {text='Unable to load authorized CRM data.';}
+    setMessages(prev=>[...prev,{sender:'ai',text,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}]);
+    setLoading(false);
   };
 
   return (
