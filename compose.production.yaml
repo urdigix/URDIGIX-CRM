@@ -4,6 +4,16 @@ services:
     # The VPS proxy uses websecure; Coolify's internal proxy uses https.
     labels:
       - 'traefik.enable=true'
+      - 'traefik.http.routers.urdigix-api.rule=Host(`api.urdigix.com`) && (Path(`/api/invoices`) || Path(`/api/health`))'
+      - 'traefik.http.routers.urdigix-api.entrypoints=websecure'
+      - 'traefik.http.routers.urdigix-api.tls=true'
+      - 'traefik.http.routers.urdigix-api.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.urdigix-api.service=urdigix-crm'
+      - 'traefik.http.routers.urdigix-api.middlewares=urdigix-crm-noindex'
+      - 'traefik.http.routers.urdigix-api-http.rule=Host(`api.urdigix.com`) && (Path(`/api/invoices`) || Path(`/api/health`))'
+      - 'traefik.http.routers.urdigix-api-http.entrypoints=web'
+      - 'traefik.http.routers.urdigix-api-http.middlewares=urdigix-crm-https'
+      - 'traefik.http.routers.urdigix-api-http.service=urdigix-crm'
       - 'traefik.http.routers.urdigix-crm-live.rule=Host(`admin.urdigix.com`)'
       - 'traefik.http.routers.urdigix-crm-live.entrypoints=websecure'
       - 'traefik.http.routers.urdigix-crm-live.tls=true'
