@@ -1,10 +1,10 @@
 # URDIGIX CRM production-readiness review · 12 December 2026
 
-**PARTIALLY WORKING. Production rollout BLOCKED.** Based on PR #1 at b88fb79, reviewed against main 4d83023. No live database writes, backup, merge, restart, migration, or deployment. Synthetic staging only. No production customer data used.
+**PARTIALLY WORKING. Production rollout BLOCKED.** Based on PR #1 at b88fb79, reviewed against main 4d83023. Production was backed up. No business records were edited, no live migrations ran and neither production container restarted. All write tests used synthetic records. A temporary isolated production copy was used only for restore, schema and consistency checks and was removed.
 
 ## Findings register
 
-22 grouped findings, including PR #1 work. 13 have a targeted fix verified locally. 9 are still open or require environment verification. Counts refer to the specific acceptance checks below. No full module has passed all release criteria.
+22 grouped findings, including PR #1 work. 14 have targeted fixes or checks verified. 8 are still open or require environment verification. Counts refer to the specific acceptance checks below. No full module has passed all release criteria.
 
 | ID | Before | Result and evidence | Status |
 |---|---|---|---|
@@ -23,13 +23,13 @@
 |13|Invoice PDF button simulated a download|Connected the button to the API. Staging API produced a PDF header. Browser save dialog and document layout unverified.|PASS|
 |14|Incomplete validation, privacy and logging|Added input schemas, filtered employee responses, session checks, error redaction and transactional logs. Need field-level review, object visibility, auth and notification audit coverage, stricter upload inspection and all negative permission tests.|PARTIALLY WORKING|
 |15|Dashboard, assistant, notifications and unsupported metrics|Removed canned chat numbers and added live counts, charts and notification actions. Only dashboard client total and notification read timestamp checked against DB. Other summaries, currencies, UI controls and role combinations still need testing.|PARTIALLY WORKING|
-|16|Data integrity edge cases|Tested current form payloads. Broader invoice tax/discount payloads, reconciliation of historic balances, pending payments, cross-project links, parent archives, simultaneous edits, and older document version access still require review. Only current version downloads are exposed.|PARTIALLY WORKING|
-|17|Password email transport|SMTP settings are wired through Compose. Domain delivery, rate limiting behind the proxy and TLS negotiation need staging mail configuration.|NOT TESTED|
-|18|Production schema and persistence|No production copy tested. Live volume attachments, original documents, Docker restart, rollback and redeploy survival unverified.|BLOCKED|
-|19|Production backups|Opt-in scheduled-backup profile prepared for daily custom PostgreSQL dump and upload archive. Disabled until capacity, off-host encrypted copies, retention and monitoring are configured. No live backup was taken.|BLOCKED|
-|20|Coolify and network routing|Panel indicated Running and Healthy on main, but reported real-time service connectivity trouble. HTTPS frontend rendered and GET /api/health returned success true. Proxy rules name only specific api paths. Confirm all intended routes, certificate renewal, actual container policies and proxy behavior.|PARTIALLY WORKING|
-|21|End-to-end acceptance|jsdom exercises React, not a physical browser. Real desktop/mobile layout, filter and pagination boundaries, every validation branch, full editing screens and end-to-end role matrix remain untested. No separate pre-existing unit test suite ran.|NOT TESTED|
-|22|Startup and rollout|Removed unconditional startup seeding so restarts cannot silently reinstate revoked default permissions. Fresh databases need deliberate initial admin bootstrap. Docker build, production cutover and post-deployment verification pending.|BLOCKED|
+|16|Data integrity edge cases|Active client and project dependencies now block archives with 409. Restored data checks found no outstanding balance discrepancies, unlinked completed payments or missing transaction IDs. Broader tax, discount, refund, pending and concurrent edit cases still need testing.|PARTIALLY WORKING|
+|17|Password email transport|Disabled at owner request. The implementation has been tested with a mail substitute. Real delivery and provider configuration are deferred.|NOT TESTED|
+|18|Production schema and staging persistence|Restored the logical backup in isolation. Combined row fingerprints agreed. Prisma reported no pending migrations or differences. Confirmed writable upload storage, live mounts and policies. Staging restart and replacement retained the test document and payments.|PASS|
+|19|Production backups|Enabled daily local logical dumps in Coolify with rotation across seven weekdays. First manual run and isolated recovery passed. Checksums verified for a separate same-host database and upload archive. No private off-site destination connected. An unattended scheduled run and recurring upload backup remain unverified.|PARTIALLY WORKING|
+|20|Coolify and network routing|Both HTTPS health checks returned 200 with valid certificates. Both application containers reported healthy. Earlier warning text was absent from visible dashboard checks. The separate real-time service is intentionally scaled to zero in the installed configuration. No shared infrastructure changes. Verify renewal and wider API routing before expanding access.|PARTIALLY WORKING|
+|21|End-to-end acceptance|Compiled React tests passed search and status filtering across a 12-client batch with pages of 10 and 2. Narrow-screen layout adjusted. Real browser layout, complete permission matrix, remaining filter and validation cases and desktop/mobile visual acceptance are still open.|PARTIALLY WORKING|
+|22|Startup and rollout|Prevented startup seed replay. Fresh installs require explicit admin bootstrap. Docker build and synthetic redeployment passed. Production merge, deployment and post-release checks await approval.|BLOCKED|
 
 ## Test matrix
 
@@ -37,16 +37,16 @@ C R U A mean create, read, update and soft archive. Results are bounded to the c
 
 | Module | Verified subset | Remaining examples |
 |---|---|---|
-|Authentication|Login, logout, stale token rejection, synthetic reset|Real mail, timed expiry, refresh rotation and concurrent devices|
+|Authentication|Login, logout, refresh rotation, stale token rejection, synthetic reset|Timed expiry, deferred real mail and concurrent devices|
 |Dashboard|Client count vs database|Financial totals and charts|
-|Clients|C R U A, search and re-login|Filter, pagination and dependent records|
+|Clients|C R U A, search, filter, pagination, dependency check and re-login|Additional page boundaries and mobile layout|
 |Projects|C R U A, search and re-login|Cross-client reassignment and pagination|
 |Tasks|C R U A and re-login|Assignment, board movement and filters|
 |Invoices|C R, due date U, cancellation, PDF header, search and re-login|Line editing, taxes, historical PDFs|
 |Payments|C R, matching invoice U, race, search and re-login|Refunds, pending settlement, mixed currencies|
 |Employees|C R U A, search and re-login|Linked account lifecycle, salary permissions|
 |Calendar|C R U A and re-login|Timezone and attendee permissions|
-|Documents|C R revision A, byte comparison|Browser upload, storage after redeploy and malware scanning|
+|Documents|C R revision A, byte comparison|Browser upload, older version retrieval and malware scanning|
 |Activities|R and automatic C for tested mutations|Coverage for every action and pagination|
 |Reports|Three summary file formats read back|Browser downloads, reconciliation and exports by role|
 |Notifications|Seeded notification R and mark-read U|End-to-end delivery and bulk read UI|
@@ -55,24 +55,39 @@ C R U A mean create, read, update and soft archive. Results are bounded to the c
 
 ## Reproduction and evidence
 
-Node 24.24.0, Prisma 6.19.3, isolated PostgreSQL 16.16. Both npm builds passed. Vite emitted a chunk size warning. No Docker engine was used. Source tree before this report was 136b75f9df7d4f35c9a898f167799f0a07d4837c.
+Node 24.24.0, Prisma 6.19.3, isolated PostgreSQL 16.16. Both npm builds passed. Vite emitted a chunk size warning. Docker verification used pinned application commit 9f4aa58de7419d1706adc0f5e4e4768bdcfe8821.
 
 - Applied 20261211000000_initial to an empty cluster. No new migration warranted by the clean schema comparison. Repeated migrate deploy reported no pending migrations. Prisma migrate diff reported no difference on original and restored databases. The public catalog contained 23 application tables plus migration history, 35 foreign keys, 24 primary keys and 114 indexes including migration history. Migration SQL defines 15 unique indexes. This establishes schema parity, not completeness of every business rule.
 - Stopped the disposable database, made a physical archive, extracted to another directory, then started that copy separately. SHA-256 over application table names and ordered JSON rows matched on both sides at 96ef2a41c13aa3a8b8de48d078be0cf5e0467226abf1210f830594a17256d739. Both had 10 payment rows at snapshot time. Later synthetic runs added records. This was a database-only cold restore, independent of the proposed scheduled dump process.
 - On an empty disposable database only, point DATABASE_URL at postgresql://audit@127.0.0.1:54818/postgres. Never tunnel this port to a real database. Tests intentionally create persistent synthetic records, modify settings and use temporary upload directories. Install locked packages in both folders, generate the backend Prisma client, run migrations and build both projects. Provide jsdom 31.2.0 in the test environment. Run from backend with node tests/staging.cjs and node --experimental-vm-modules tests/forms.cjs. The latter executes the compiled Vite bundle and uses real HTTP requests to the isolated Express API. It remounts jsdom with persisted auth state, checks rendered text, logs out, checks the database session, signs back in, and repeats for seven forms. It is not a browser refresh or mobile test.
 - The initial payment form remount check failed because the test expected the row on the visible page. Searching by the unique invoice number located it, and reruns passed. Pagination itself remains unverified.
-- Compose YAML and backup shell syntax checked. The existing database health check uses pg_isready. The repository declares crm_database and crm_uploads with restart unless-stopped for the database and application. No proof of the live mounts was obtained. No external database added.
+- Compose YAML and backup shell syntax checked. The existing database health check uses pg_isready. The repository declares crm_database and crm_uploads with restart unless-stopped for the database and application. Live mounts at /var/lib/postgresql/data and /app/uploads confirmed with Docker inspect. No external database added.
+
+### Additional release checks
+
+| Check | Outcome | Evidence |
+|---|---|---|
+| Production backup recovery | PASS | PostgreSQL custom dump parsed successfully, restored into a separate PostgreSQL 16 instance using a private Unix socket. Compared ordered row aggregates across 24 public tables. Both combined SHA-256 values matched. |
+| Migration compatibility | PASS | Initial migration checksum matched source. Restored catalog showed 35 foreign keys and 114 indexes. On a separately restored disposable database Prisma migrate deploy applied nothing and migrate diff returned exit code 0. |
+| Live runtime | PASS | Confirmed both named volume destinations and unless-stopped policies. Both containers reported healthy and zero restarts after staging cleanup. |
+| Staging Docker replacement | PASS | Built the pinned commit, launched a network-isolated database and app using new volumes and ran 12 test groups. A synthetic text upload retained its ID and exact bytes after restarting the app and after removing and recreating both containers. Both payment rows and one PAID invoice remained. Temporary containers, test volumes and restored copies removed. |
+| Off-site recovery | BLOCKED | No configured storage destination available. Local copies do not protect against loss of the host. |
+| Production release | BLOCKED | Main and production unchanged. The existing live backup is a point-in-time snapshot. Refresh immediately before an approved release. |
 
 ### Final staging test output
 
 ```text
+PASS session rotation and previous refresh/access rejection
 PASS role grants and revocation
 PASS login/logout and profile readback
+PASS archive blocked while client and project have active children
 PASS client project task CRUD, activities, notification read and dashboard count
 PASS client, invoice, PDF, cancellation, duplicate and concurrent payments
 PASS employees CRUD, archive and activity rows
 PASS calendar CRUD, archive and activity rows
 PASS recovery, session invalidation and single use code
+PASS private calendar and notification isolation
+PASS 11 permission checks after revocation
 PASS document v1/v2, invalid PDF, byte comparison, archive and revoked role
 PASS form, API, DB and remount clients
 PASS form, API, DB and remount projects
@@ -81,12 +96,13 @@ PASS form, API, DB and remount invoices
 PASS form, API, DB and remount payments
 PASS form, API, DB and remount employees
 PASS form, API, DB and remount calendar
+PASS 12 synthetic clients, search, pages 10/2, status filter and database match
 PASS settings form readback
 ```
 
 ## Release and rollback
 
-1. Resolve open acceptance items. Confirm production commit, actual mount names, PostgreSQL version, SMTP, routing and free disk. Review backup retention and restore monitoring before enabling the scheduled-backup profile. It writes locally every 24 hours without automatic deletion and does not protect against VPS loss.
+1. Resolve open acceptance items. Confirm production commit, actual mount names, PostgreSQL version, SMTP, routing and free disk. The separate Compose scheduled-backup profile is disabled. Leave it disabled while the Coolify daily job is active to avoid duplicate local dumps. Configure retention, monitoring and encrypted off-host storage for both the database and uploads.
 2. Before any live changes, pause writes in a maintenance window. Capture the exact image digest and configuration, a consistent custom database dump and matching upload archive. Encrypt and copy off-host. Verify checksums and restore into a separate isolated environment. Compare row counts and document checksums. Never use reset, drop or db push on production.
 3. Build the immutable candidate and test it on a sanitized copy. Exercise all modules, negative permissions, mobile layouts, restarts and redeployment. Confirm the initial migration is already tracked on any populated database. Do not apply it blindly.
 4. Obtain explicit approval for merge and deployment. Keep existing volume names. Plan for all sessions to require login again. Do not rerun the seed against populated data. Run non-mutating health checks after release and repeat write tests on staging.
@@ -94,6 +110,7 @@ PASS settings form readback
 
 ## Changed files relative to PR #1
 
+- AUDIT.md
 - Dockerfile
 - backend/src/middleware/auth.ts
 - backend/src/middleware/errorHandler.ts
@@ -108,6 +125,9 @@ PASS settings form readback
 - frontend/package-lock.json
 - frontend/package.json
 - frontend/src/App.tsx
+- frontend/src/components/common/DataTable.tsx
+- frontend/src/components/common/PageHeader.tsx
+- frontend/src/components/layout/DashboardLayout.tsx
 - frontend/src/components/layout/Sidebar.tsx
 - frontend/src/components/layout/TopBar.tsx
 - frontend/src/features/ai/AIChatWidget.tsx
@@ -123,4 +143,3 @@ PASS settings form readback
 - frontend/src/features/settings/SettingsPage.tsx
 - frontend/src/services/dataService.ts
 - frontend/src/types/index.ts
-- AUDIT.md
