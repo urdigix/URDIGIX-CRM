@@ -15,6 +15,36 @@ import path from 'path';
 
 const router = Router();
 
+const companyProfile = z.object({
+  name: z.string().max(250), email: z.string().max(320),
+  phone: z.string().max(64), website: z.string().max(2048),
+  address: z.string().max(2000), city: z.string().max(200),
+  state: z.string().max(200), pincode: z.string().max(32),
+});
+const profileId = '00000000-0000-4000-8000-000000000001';
+router.get('/settings/company', authenticate, checkPermission('settings', 'read'), async (req, res, next) => {
+  try {
+    const row = await prisma.setting.findUnique({ where: { id: profileId } });
+    res.json({ success: true, data: row ? companyProfile.parse(JSON.parse(row.value)) : {} });
+  } catch (error) { next(error); }
+});
+router.put('/settings/company', authenticate, checkPermission('settings', 'update'), async (req, res, next) => {
+  try {
+    const result = companyProfile.safeParse(req.body);
+    if (!result.success) {
+      res.status(400).json({ success: false, message: 'Invalid company profile.' });
+      return;
+    }
+    const value = JSON.stringify(result.data);
+    await prisma.setting.upsert({
+      where: { id: profileId },
+      create: { id: profileId, group: 'company', key: 'profile', type: 'json', value },
+      update: { value },
+    });
+    res.json({ success: true, data: result.data });
+  } catch (error) { next(error); }
+});
+
 // ==========================================
 // 1. AUTHENTICATION MODULE
 // ==========================================
@@ -262,8 +292,13 @@ router.get('/clients', authenticate, checkPermission('clients', 'read'), async (
 
 router.post('/clients', authenticate, checkPermission('clients', 'create'), async (req, res, next) => {
   try {
-    const client = await prisma.client.create({
-      data: req.body,
+    const client = await prisma.$transaction(async (tx) => {
+      const saved = await tx.client.create({ data: req.body });
+      await tx.activityLog.create({ data: {
+        userId: req.user!.userId, action: 'CREATE', entityType: 'Client',
+        entityId: saved.id, description: 'Created client',
+      } });
+      return saved;
     });
     res.status(201).json({ success: true, data: client });
   } catch (error) {
@@ -319,7 +354,7 @@ router.get('/projects', authenticate, checkPermission('projects', 'read'), async
   try {
     const projects = await prisma.project.findMany({
       where: { deletedAt: null },
-      include: { client: true, manager: true },
+      include: { client: true, manager: { select: { id: true, firstName: true, lastName: true } } },
       orderBy: { name: 'asc' },
     });
     res.json({ success: true, data: projects });
@@ -343,7 +378,7 @@ router.get('/projects/:id', authenticate, checkPermission('projects', 'read'), a
   try {
     const project = await prisma.project.findFirst({
       where: { id: req.params.id, deletedAt: null },
-      include: { client: true, manager: true, members: { include: { user: true } }, milestones: true, tasks: true },
+      include: { client: true, manager: { select: { id: true, firstName: true, lastName: true } }, members: { include: { user: { select: { id: true, firstName: true, lastName: true } } } }, milestones: true, tasks: true },
     });
     if (!project) {
       res.status(404).json({ success: false, message: 'Project not found.' });
@@ -387,7 +422,7 @@ router.get('/tasks', authenticate, checkPermission('tasks', 'read'), async (req,
   try {
     const tasks = await prisma.task.findMany({
       where: { deletedAt: null },
-      include: { project: true, assignee: true },
+      include: { project: true, assignee: { select: { id: true, firstName: true, lastName: true } } },
       orderBy: { sortOrder: 'asc' },
     });
     res.json({ success: true, data: tasks });
@@ -520,22 +555,20 @@ router.get('/payments', authenticate, checkPermission('payments', 'read'), async
 
 router.post('/payments', authenticate, checkPermission('payments', 'create'), async (req, res, next) => {
   try {
-    const payment = await prisma.payment.create({
-      data: req.body,
-    });
-
-    // If linked to an invoice, update paidAmount
-    if (payment.invoiceId && payment.status === 'COMPLETED') {
-      const invoice = await prisma.invoice.findUnique({ where: { id: payment.invoiceId } });
-      if (invoice) {
-        const newPaid = Number(invoice.paidAmount) + Number(payment.amount);
-        const newStatus = newPaid >= Number(invoice.totalAmount) ? 'PAID' : 'PARTIALLY_PAID';
-        await prisma.invoice.update({
+    const payment = await prisma.$transaction(async (tx) => {
+      const saved = await tx.payment.create({ data: req.body });
+      if (saved.invoiceId && saved.status === 'COMPLETED') {
+        const invoice = await tx.invoice.update({
+          where: { id: saved.invoiceId, clientId: saved.clientId, currency: saved.currency, deletedAt: null },
+          data: { paidAmount: { increment: saved.amount } },
+        });
+        await tx.invoice.update({
           where: { id: invoice.id },
-          data: { paidAmount: newPaid, status: newStatus as any },
+          data: { status: invoice.paidAmount.gte(invoice.totalAmount) ? 'PAID' : 'PARTIALLY_PAID' },
         });
       }
-    }
+      return saved;
+    });
 
     res.status(201).json({ success: true, data: payment });
   } catch (error) {
@@ -623,19 +656,11 @@ router.post('/documents/upload', authenticate, checkPermission('documents', 'cre
         mimeType: req.file.mimetype,
         size: BigInt(req.file.size),
         url: req.file.path,
+        versions: { create: {
+          version: 1, url: req.file.path, size: BigInt(req.file.size), uploadedById: req.user!.userId,
+        } },
         parentId,
         projectId,
-        uploadedById: req.user!.userId,
-      },
-    });
-
-    // Save as first version
-    await prisma.documentVersion.create({
-      data: {
-        documentId: doc.id,
-        version: 1,
-        url: req.file.path,
-        size: BigInt(req.file.size),
         uploadedById: req.user!.userId,
       },
     });
@@ -666,7 +691,7 @@ router.get('/calendar', authenticate, async (req, res, next) => {
   try {
     const events = await prisma.calendarEvent.findMany({
       where: { deletedAt: null },
-      include: { creator: true, attendees: { include: { user: true } } },
+      include: { creator: { select: { id: true, firstName: true, lastName: true } }, attendees: { include: { user: { select: { id: true, firstName: true, lastName: true } } } } },
     });
     res.json({ success: true, data: events });
   } catch (error) {
@@ -770,7 +795,7 @@ router.get('/dashboard/stats', authenticate, async (req, res, next) => {
 router.get('/activities', authenticate, checkPermission('settings', 'read'), async (req, res, next) => {
   try {
     const logs = await prisma.activityLog.findMany({
-      include: { user: true },
+      include: { user: { select: { id: true, firstName: true, lastName: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });

@@ -45,9 +45,19 @@ export const SettingsPage: React.FC = () => {
     fetchSettings();
   }, []);
 
-  const handleSaveCompany = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success('Company settings saved successfully!');
+    if (!companySettings || saving) return;
+    setSaving(true);
+    try {
+      await settingsService.updateCompanySettings({ name, email, phone, website, address, city, state, pincode });
+      toast.success('Company settings saved successfully!');
+    } catch {
+      toast.error('Company settings were not saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const settingTabs = [
@@ -106,7 +116,7 @@ export const SettingsPage: React.FC = () => {
                 <Input label="Pincode" value={pincode} onChange={(e) => setPincode(e.target.value)} required />
               </div>
               <div className="flex justify-end mt-2">
-                <Button type="submit">Save Changes</Button>
+                <Button type="submit" disabled={!companySettings || saving}>Save Changes</Button>
               </div>
             </form>
           ) : activeTab === 'security' ? (

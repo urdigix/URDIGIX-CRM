@@ -30,6 +30,7 @@ app.use(compression() as any);
 app.use(morgan((process.env.NODE_ENV === 'development' ? 'dev' : 'combined') as any) as any);
 
 // Body Parsers
+app.set('json replacer', (_key: string, value: unknown) => typeof value === 'bigint' ? value.toString() : value);
 app.use(express.json({ limit: '10mb' }) as any);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }) as any);
 

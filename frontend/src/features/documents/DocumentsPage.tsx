@@ -43,8 +43,20 @@ export const DocumentsPage: React.FC = () => {
     }
   };
 
-  const handleFileUpload = () => {
-    toast.success('File upload trigger simulation.');
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    const data = new FormData();
+    data.append('file', file);
+    try {
+      await documentService.upload(data);
+      toast.success('File uploaded.');
+      await fetchDocuments();
+    } catch {
+      toast.error('Upload failed. Check the file type and size.');
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -67,7 +79,8 @@ export const DocumentsPage: React.FC = () => {
             <Button variant="outline" onClick={() => setIsFolderModalOpen(true)} icon={<Plus className="h-4 w-4" />}>
               New Folder
             </Button>
-            <Button onClick={handleFileUpload} icon={<Upload className="h-4 w-4" />}>
+            <input hidden type="file" ref={fileInput} onChange={handleFileUpload} accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
+            <Button onClick={() => fileInput.current?.click()} icon={<Upload className="h-4 w-4" />}>
               Upload File
             </Button>
           </div>
