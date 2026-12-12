@@ -47,7 +47,7 @@ export const Sidebar: React.FC = () => {
     <aside
       className={clsx(
         'sidebar-gradient h-screen flex flex-col justify-between transition-all duration-300 relative text-slate-400 select-none z-30',
-        sidebarCollapsed ? 'w-20' : 'w-64'
+        sidebarCollapsed ? 'w-16 md:w-20 shrink-0' : 'w-16 md:w-64 shrink-0'
       )}
     >
       {/* Top logo */}
@@ -55,7 +55,7 @@ export const Sidebar: React.FC = () => {
         <div className="flex items-center gap-3 overflow-hidden">
           <img src="/logo.png" alt="URDIGIX Logo" className="h-10 object-contain drop-shadow-md" />
           {!sidebarCollapsed && (
-            <div className="flex flex-col">
+            <div className="hidden md:flex md:flex-col">
               <span className="text-white font-black text-sm tracking-widest uppercase">URDIGIX</span>
               <span className="text-[10px] text-slate-500 font-bold tracking-wider uppercase">SOLUTIONS</span>
             </div>
@@ -63,7 +63,7 @@ export const Sidebar: React.FC = () => {
         </div>
         <button
           onClick={toggleSidebar}
-          className="absolute -right-3.5 top-8 bg-slate-900 border border-slate-800 p-1.5 rounded-full text-slate-400 hover:text-white shrink-0 hover:bg-slate-800 transition-colors shadow-lg"
+          className="hidden md:block absolute -right-3.5 top-8 bg-slate-900 border border-slate-800 p-1.5 rounded-full text-slate-400 hover:text-white shrink-0 hover:bg-slate-800 transition-colors shadow-lg"
         >
           {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
         </button>
@@ -74,10 +74,10 @@ export const Sidebar: React.FC = () => {
         {navItems.map((item) => (
           <NavLink
             key={item.name}
-            to={item.path}
+            to={item.path} aria-label={item.name} title={item.name}
             className={({ isActive }) =>
               clsx(
-                'flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 hover:text-white group',
+                'flex items-center gap-4 px-2 md:px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 hover:text-white group',
                 isActive
                   ? 'bg-primary-600 text-white shadow-md shadow-primary-500/10'
                   : 'hover:bg-slate-800/60'
@@ -85,7 +85,7 @@ export const Sidebar: React.FC = () => {
             }
           >
             <span className="shrink-0 group-hover:scale-105 transition-transform">{item.icon}</span>
-            {!sidebarCollapsed && <span className="truncate">{item.name}</span>}
+            {!sidebarCollapsed && <span className="hidden md:inline truncate">{item.name}</span>}
           </NavLink>
         ))}
       </nav>
@@ -95,23 +95,23 @@ export const Sidebar: React.FC = () => {
         <div className="flex items-center gap-3 overflow-hidden">
           <Avatar name={user?.firstName || 'Admin'} size="sm" src={user?.avatar} />
           {!sidebarCollapsed && (
-            <div className="flex flex-col truncate">
+            <div className="hidden md:flex md:flex-col truncate">
               <span className="text-white font-bold text-sm leading-tight">
                 {user?.firstName} {user?.lastName}
               </span>
               <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
-                {user?.roles?.[0] || 'Administrator'}
+                {user?.role || user?.roles?.[0] || 'User'}
               </span>
             </div>
           )}
         </div>
 
         <button
-          onClick={async()=>{try {await api.post('/auth/logout');} catch {window.alert('Server logout could not be confirmed.');} finally {logout();}}}
-          className="flex items-center gap-4 px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all duration-200"
+          aria-label="Logout" onClick={async()=>{try {await api.post('/auth/logout');} catch {window.alert('Server logout could not be confirmed.');} finally {logout();}}}
+          className="flex items-center gap-4 px-2 md:px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all duration-200"
         >
           <LogOut className="h-5 w-5 shrink-0" />
-          {!sidebarCollapsed && <span>Logout</span>}
+          {!sidebarCollapsed && <span className="hidden md:inline">Logout</span>}
         </button>
       </div>
     </aside>

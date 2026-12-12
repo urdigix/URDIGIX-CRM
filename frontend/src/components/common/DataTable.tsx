@@ -16,7 +16,7 @@ export interface DataTableProps<T> {
   rowsPerPage?: number;
 }
 
-export function DataTable<T extends { id: string | number }>({
+export function DataTable<T extends { id: string | number; status?: string }>({
   data,
   columns,
   searchPlaceholder = 'Search...',
@@ -26,8 +26,14 @@ export function DataTable<T extends { id: string | number }>({
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
+  const [status,setStatus]=useState('');
+  const statuses=Array.from(new Set(data.flatMap(item=>item.status?[item.status]:[]))).sort();
+  React.useEffect(()=>{
+    if (status && !data.some(item=>item.status===status)) setStatus('');
+  },[data,status]);
   // Search logic
   const filteredData = data.filter((row) => {
+    if (status && row.status!==status) return false;
     if (!searchQuery || !searchKey) return true;
     const value = row[searchKey];
     if (value === undefined || value === null) return false;
@@ -36,7 +42,9 @@ export function DataTable<T extends { id: string | number }>({
 
   // Pagination logic
   const totalPages = Math.max(1, Math.ceil(filteredData.length / rowsPerPage));
-  const startIndex = (currentPage - 1) * rowsPerPage;
+  const page=Math.min(currentPage,totalPages);
+  React.useEffect(()=>{if(currentPage!==page)setCurrentPage(page)},[page,currentPage]);
+  const startIndex = (page - 1) * rowsPerPage;
   const paginatedData = filteredData.slice(startIndex, startIndex + rowsPerPage);
 
   const handlePrevPage = () => {
@@ -65,6 +73,12 @@ export function DataTable<T extends { id: string | number }>({
         </div>
       )}
 
+      {statuses.length>0 && <select aria-label="Filter by status" value={status}
+        className="w-full max-w-xs rounded-xl border border-slate-200 p-2 text-sm dark:bg-slate-900"
+        onChange={e=>{setStatus(e.target.value);setCurrentPage(1)}}>
+        <option value="">All statuses</option>
+        {statuses.map(value=><option key={value} value={value}>{value.replace(/_/g,' ')}</option>)}
+      </select>}
       {/* Table Container */}
       <div className="w-full overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-sm">
         <table className="w-full border-collapse text-left text-sm text-slate-500 dark:text-slate-400">
@@ -115,17 +129,17 @@ export function DataTable<T extends { id: string | number }>({
           <div className="flex items-center gap-2">
             <button
               onClick={handlePrevPage}
-              disabled={currentPage === 1}
+              aria-label="Previous page" disabled={page === 1}
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-850 disabled:opacity-40 transition-colors"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span>
-              Page {currentPage} of {totalPages}
+              Page {page} of {totalPages}
             </span>
             <button
               onClick={handleNextPage}
-              disabled={currentPage === totalPages}
+              aria-label="Next page" disabled={page === totalPages}
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-855 disabled:opacity-40 transition-colors"
             >
               <ChevronRight className="h-4 w-4" />

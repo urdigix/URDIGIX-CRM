@@ -365,11 +365,17 @@ router.put('/clients/:id', authenticate, checkPermission('clients', 'update'), a
 router.delete('/clients/:id', authenticate, checkPermission('clients', 'delete'), async (req, res, next) => {
   try {
     const data = await prisma.$transaction(async tx => {
+      const linked = await tx.client.findFirst({
+        where:{id:req.params.id,deletedAt:null,OR:[{projects:{some:{deletedAt:null}}}, {invoices:{some:{deletedAt:null}}}, {payments:{some:{status:'PENDING'}}}]},
+        select:{id:true}
+      });
+      if (linked) return null;
       const saved = await tx.client.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Client',
         entityId:saved.id,description:'Delete client'}});
       return saved;
-    });
+    },{isolationLevel:'Serializable'});
+    if (!data) return void res.status(409).json({success:false,message:'Archive or reassign active linked records first.'});
     res.status(200).json({success:true,data});
   } catch(error) {next(error);}
 });
@@ -442,11 +448,17 @@ router.put('/projects/:id', authenticate, checkPermission('projects', 'update'),
 router.delete('/projects/:id', authenticate, checkPermission('projects', 'delete'), async (req, res, next) => {
   try {
     const data = await prisma.$transaction(async tx => {
+      const linked = await tx.project.findFirst({
+        where:{id:req.params.id,deletedAt:null,OR:[{tasks:{some:{deletedAt:null}}}, {invoices:{some:{deletedAt:null}}}, {documents:{some:{deletedAt:null}}}]},
+        select:{id:true}
+      });
+      if (linked) return null;
       const saved = await tx.project.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Project',
         entityId:saved.id,description:'Delete project'}});
       return saved;
-    });
+    },{isolationLevel:'Serializable'});
+    if (!data) return void res.status(409).json({success:false,message:'Archive or reassign active linked records first.'});
     res.status(200).json({success:true,data});
   } catch(error) {next(error);}
 });
@@ -518,11 +530,17 @@ router.patch('/tasks/:id/status', authenticate, checkPermission('tasks', 'update
 router.delete('/tasks/:id', authenticate, checkPermission('tasks', 'delete'), async (req, res, next) => {
   try {
     const data = await prisma.$transaction(async tx => {
+      const linked = await tx.task.findFirst({
+        where:{id:req.params.id,deletedAt:null,OR:[{subtasks:{some:{deletedAt:null}}}]},
+        select:{id:true}
+      });
+      if (linked) return null;
       const saved = await tx.task.update({where:{id:req.params.id,deletedAt:null},data:{deletedAt:new Date()}});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Task',
         entityId:saved.id,description:'Delete task'}});
       return saved;
-    });
+    },{isolationLevel:'Serializable'});
+    if (!data) return void res.status(409).json({success:false,message:'Archive or reassign active linked records first.'});
     res.status(200).json({success:true,data});
   } catch(error) {next(error);}
 });
@@ -804,7 +822,10 @@ router.delete('/documents/:id', authenticate, checkPermission('documents', 'dele
 router.get('/calendar', authenticate, async (req, res, next) => {
   try {
     const events = await prisma.calendarEvent.findMany({
-      where: { deletedAt: null },
+      where: {
+        deletedAt: null,
+        OR: [{creatorId:req.user!.userId},{attendees:{some:{userId:req.user!.userId}}}]
+      },
       include: { creator: { select: { id: true, firstName: true, lastName: true } }, attendees: { include: { user: { select: { id: true, firstName: true, lastName: true } } } } },
     });
     res.json({ success: true, data: events });
@@ -895,7 +916,9 @@ router.patch('/notifications/read-all', authenticate, async (req, res, next) => 
 // 11. DASHBOARD & SYSTEM
 // ==========================================
 
-router.get('/dashboard/stats', authenticate, async (req, res, next) => {
+router.get('/dashboard/stats', authenticate,
+  checkPermission('clients','read'), checkPermission('projects','read'),
+  checkPermission('invoices','read'), checkPermission('payments','read'), async (req, res, next) => {
   try {
     const [clientsCount, projectsCount, invoicesCount, pendingPayments] = await Promise.all([
       prisma.client.count({ where: { deletedAt: null } }),

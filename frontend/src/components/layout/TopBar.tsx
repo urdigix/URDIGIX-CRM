@@ -28,7 +28,7 @@ export const TopBar: React.FC = () => {
   const [search, setSearch] = useState('');
 
   return (
-    <header className="sticky top-0 z-20 w-full flex items-center justify-between px-6 py-3.5 bg-white/70 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 backdrop-blur-md">
+    <header className="sticky top-0 z-20 w-full flex items-center justify-between px-2 md:px-6 py-3.5 bg-white/70 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 backdrop-blur-md">
       {/* Title / Search */}
       <div className="flex items-center gap-6 flex-1 max-w-md">
         <div className="w-full">
@@ -44,7 +44,7 @@ export const TopBar: React.FC = () => {
       </div>
 
       {/* Right Controls */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-1 md:gap-4">
         {/* Quick Add */}
         <button className="p-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl transition-all duration-200 shadow-md shadow-primary-500/10 active:scale-95">
           <Plus className="h-4 w-4" />
@@ -64,7 +64,7 @@ export const TopBar: React.FC = () => {
           {notes?.some(n=>!n.read) && <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-rose-500 rounded-full" />}
         </button>
 
-        {open && <section className="absolute right-2 top-full bg-white dark:bg-slate-900 rounded-xl shadow-lg max-h-80 overflow-auto p-4 w-80 max-w-[92vw]">
+        {open && <section className="absolute right-2 top-full bg-white dark:bg-slate-900 rounded-xl shadow-lg max-h-80 overflow-auto p-4 w-80 max-w-[calc(100vw-5rem)]">
           <h3>Notifications</h3>
           {!notes ? 'Notifications unavailable' : !notes.length ? 'No notifications' : <>
             <button onClick={()=>mark()}>Mark all as read</button>

@@ -84,6 +84,27 @@ async function run(){
     await open('/'+route);await match();
     console.log('PASS form, API, DB and remount',route);
   }
+  const prefix='Batch'+key;
+  await db.client.createMany({data:Array.from({length:12},(_,i)=>({
+    companyName:prefix+String(i).padStart(2,'0'),contactPerson:'Synthetic',email:prefix+i+'@example.test',
+    status:i===11?'INACTIVE':'ACTIVE'
+  }))});
+  await open('/clients');
+  const search=w.document.querySelector('main input[placeholder^="Search"]');
+  Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set.call(search,prefix);
+  search.dispatchEvent(new w.Event('input',{bubbles:true}));
+  await delay(70);
+  const rows=()=>w.document.querySelectorAll('main tbody tr');
+  assert.equal(rows().length,10);
+  w.document.querySelector('[aria-label="Next page"]').click();await delay(70);
+  assert.equal(rows().length,2);
+  assert.ok(rows()[1].textContent.includes(prefix+'11'));
+  const filter=w.document.querySelector('[aria-label="Filter by status"]');
+  filter.value='inactive';filter.dispatchEvent(new w.Event('change',{bubbles:true}));await delay(70);
+  assert.equal(rows().length,1);
+  assert.ok(rows()[0].textContent.includes(prefix+'11'));
+  assert.equal(await db.client.count({where:{companyName:{startsWith:prefix},status:'INACTIVE'}}),1);
+  console.log('PASS 12 synthetic clients, search, pages 10/2, status filter and database match');
   await open('/settings');
   await submit([key,email,'1234567890','https://example.test','Test','City','State','123456']);
   assert.equal(JSON.parse((await db.setting.findFirst({where:{key:'profile'}})).value).name,key);
