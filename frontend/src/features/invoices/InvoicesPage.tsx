@@ -1,3 +1,4 @@
+import RecordPicker from '../../components/ui/RecordPicker';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -11,14 +12,15 @@ import { Plus, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const InvoicesPage: React.FC = () => {
+  const [submitting,setSubmitting]=useState(false);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Form states
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [clientName, setClientName] = useState('');
-  const [projectName, setProjectName] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
   const [issueDate, setIssueDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [total, setTotal] = useState('');
@@ -40,11 +42,13 @@ export const InvoicesPage: React.FC = () => {
 
   const handleAddInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await invoiceService.create({
         invoiceNumber,
-        clientName,
-        projectName,
+        clientId: selectedClientId,
+        projectId: selectedProjectId,
         issueDate,
         dueDate,
         total: Number(total),
@@ -56,14 +60,14 @@ export const InvoicesPage: React.FC = () => {
       setIsAddOpen(false);
       fetchInvoices();
       setInvoiceNumber('');
-      setClientName('');
-      setProjectName('');
+      setSelectedClientId('');
+      setSelectedProjectId('');
       setIssueDate('');
       setDueDate('');
       setTotal('');
     } catch (error) {
       toast.error('Failed to create invoice.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const changeInvoice = async (row:any,cancel:boolean) => {
@@ -110,7 +114,7 @@ export const InvoicesPage: React.FC = () => {
     <div className="flex flex-col gap-6 animate-fadeIn">
       <PageHeader
         title="Invoices"
-        description="Billing operations, tax, discounts, and payments management"
+        description="Create invoices, review balances and manage due dates"
         actions={
           <Button onClick={() => setIsAddOpen(true)} icon={<Plus className="h-4 w-4" />}>
             Create Invoice
@@ -131,17 +135,17 @@ export const InvoicesPage: React.FC = () => {
         <form onSubmit={handleAddInvoice} className="flex flex-col gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Invoice Number" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} placeholder="INV-2025-001" required />
-            <Input label="Client Name" value={clientName} onChange={(e) => setClientName(e.target.value)} required />
+            <RecordPicker kind="Client" value={selectedClientId} onChange={id=>{setSelectedClientId(id);setSelectedProjectId('');}}/>
           </div>
-          <Input label="Project Name" value={projectName} onChange={(e) => setProjectName(e.target.value)} required />
+          <RecordPicker kind="Project" value={selectedProjectId} onChange={setSelectedProjectId} parent={selectedClientId}/>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input type="date" label="Issue Date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
             <Input type="date" label="Due Date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
           </div>
-          <Input type="number" label="Total Amount (INR)" value={total} onChange={(e) => setTotal(e.target.value)} required />
+          <Input type="number" min="0" step="0.01" label="Total Amount (INR)" value={total} onChange={(e) => setTotal(e.target.value)} required />
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Create Invoice</Button>
+            <Button loading={submitting} type="submit">Create Invoice</Button>
           </div>
         </form>
       </Modal>

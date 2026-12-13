@@ -17,7 +17,7 @@ export const AreaChartWidget: React.FC<AreaChartWidgetProps> = ({
   strokeColor = '#2563eb',
 }) => {
   return (
-    <div className="w-full h-72">
+    <div className="w-full min-w-0 overflow-clip h-72">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
           <defs>
@@ -49,6 +49,7 @@ export const AreaChartWidget: React.FC<AreaChartWidgetProps> = ({
             }}
           />
           <Area 
+            dot={{r:3}}
             type="monotone" 
             dataKey={dataKeyY} 
             stroke={strokeColor} 

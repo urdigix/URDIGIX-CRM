@@ -1,3 +1,4 @@
+import RecordPicker from '../../components/ui/RecordPicker';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -11,13 +12,14 @@ import { Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const PaymentsPage: React.FC = () => {
+  const [submitting,setSubmitting]=useState(false);
   const [payments, setPayments] = useState<any[]>([]);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Form states
-  const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [clientName, setClientName] = useState('');
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('bank_transfer');
   const [transactionId, setTransactionId] = useState('');
@@ -40,10 +42,12 @@ export const PaymentsPage: React.FC = () => {
 
   const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await paymentService.create({
-        invoiceNumber,
-        clientName,
+        invoiceId: selectedInvoiceId,
+        clientId: selectedClientId,
         amount: Number(amount),
         method: method as any,
         transactionId,
@@ -54,14 +58,14 @@ export const PaymentsPage: React.FC = () => {
       toast.success('Payment recorded successfully!');
       setIsAddOpen(false);
       fetchPayments();
-      setInvoiceNumber('');
-      setClientName('');
+      setSelectedInvoiceId('');
+      setSelectedClientId('');
       setAmount('');
       setTransactionId('');
       setDate('');
     } catch (error) {
       toast.error('Failed to record payment.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const columns = [
@@ -98,18 +102,18 @@ export const PaymentsPage: React.FC = () => {
       <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Record New Payment" size="lg">
         <form onSubmit={handleAddPayment} className="flex flex-col gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Invoice Number" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} required />
-            <Input label="Client Name" value={clientName} onChange={(e) => setClientName(e.target.value)} required />
+            <RecordPicker kind="Client" value={selectedClientId} onChange={id=>{setSelectedClientId(id);setSelectedInvoiceId('');}}/>
+            <RecordPicker kind="Invoice" value={selectedInvoiceId} onChange={setSelectedInvoiceId} parent={selectedClientId}/>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input type="number" label="Amount Received (INR)" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            <Input type="number" min="0.01" step="0.01" label="Amount Received (INR)" value={amount} onChange={(e) => setAmount(e.target.value)} required />
             <Input label="Transaction ID" value={transactionId} onChange={(e) => setTransactionId(e.target.value)} required />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input type="date" label="Payment Date" value={date} onChange={(e) => setDate(e.target.value)} required />
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Payment Method</label>
-              <select
+              <label htmlFor="payments-options" className="text-xs font-semibold text-slate-600 dark:text-slate-400">Payment Method</label>
+              <select id="payments-options"
                 value={method}
                 onChange={(e) => setMethod(e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm outline-none text-slate-900 dark:text-slate-100 focus:border-primary-500"
@@ -124,7 +128,7 @@ export const PaymentsPage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Record Payment</Button>
+            <Button loading={submitting} type="submit">Record Payment</Button>
           </div>
         </form>
       </Modal>

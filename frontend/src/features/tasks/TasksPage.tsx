@@ -1,3 +1,4 @@
+import RecordPicker from '../../components/ui/RecordPicker';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -10,6 +11,7 @@ import { Plus, Kanban, List, Calendar } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const TasksPage: React.FC = () => {
+  const [submitting,setSubmitting]=useState(false);
   const [tasks, setTasks] = useState<any[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -18,8 +20,8 @@ export const TasksPage: React.FC = () => {
   // Form states
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [projectName, setProjectName] = useState('');
-  const [assigneeName, setAssigneeName] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [selectedAssigneeId, setSelectedAssigneeId] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState('medium');
 
@@ -40,12 +42,14 @@ export const TasksPage: React.FC = () => {
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await taskService.create({
         title,
         description,
-        projectName,
-        assigneeName,
+        projectId: selectedProjectId,
+        assigneeId: selectedAssigneeId || undefined,
         dueDate,
         priority: priority as any,
         status: 'pending',
@@ -58,12 +62,12 @@ export const TasksPage: React.FC = () => {
       fetchTasks();
       setTitle('');
       setDescription('');
-      setProjectName('');
-      setAssigneeName('');
+      setSelectedProjectId('');
+      setSelectedAssigneeId('');
       setDueDate('');
     } catch (error) {
       toast.error('Failed to create task.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const updateTaskStatus = async (taskId: string, newStatus: string) => {
@@ -93,13 +97,13 @@ export const TasksPage: React.FC = () => {
         actions={
           <div className="flex items-center gap-2">
             <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-1">
-              <button
+              <button aria-label="Board view" title="Board view"
                 onClick={() => setViewMode('kanban')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'kanban' ? 'bg-slate-100 dark:bg-slate-800 text-slate-850 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
                 <Kanban className="h-4 w-4" />
               </button>
-              <button
+              <button aria-label="List view" title="List view"
                 onClick={() => setViewMode('list')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-slate-100 dark:bg-slate-800 text-slate-855 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
@@ -119,7 +123,7 @@ export const TasksPage: React.FC = () => {
         </div>
       ) : viewMode === 'kanban' ? (
         /* Kanban Board using Native Drag and Drop */
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
           {columns.map((col) => {
             const colTasks = tasks.filter((t) => t.status === col.status);
             return (
@@ -215,14 +219,14 @@ export const TasksPage: React.FC = () => {
           <Input label="Task Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
           <Input label="Description" value={description} onChange={(e) => setDescription(e.target.value)} required />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Project Name" value={projectName} onChange={(e) => setProjectName(e.target.value)} required />
-            <Input label="Assignee Name" value={assigneeName} onChange={(e) => setAssigneeName(e.target.value)} required />
+            <RecordPicker kind="Project" value={selectedProjectId} onChange={setSelectedProjectId}/>
+            <RecordPicker kind="Assignee" value={selectedAssigneeId} onChange={setSelectedAssigneeId}/>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input type="date" label="Due Date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Priority</label>
-              <select
+              <label htmlFor="tasks-options" className="text-xs font-semibold text-slate-600 dark:text-slate-400">Priority</label>
+              <select id="tasks-options"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm outline-none text-slate-900 dark:text-slate-100 focus:border-primary-500"
@@ -236,7 +240,7 @@ export const TasksPage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Create Task</Button>
+            <Button loading={submitting} type="submit">Create Task</Button>
           </div>
         </form>
       </Modal>

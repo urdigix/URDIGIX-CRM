@@ -487,6 +487,9 @@ router.post('/tasks', authenticate, checkPermission('tasks', 'create'), async (r
       return void res.status(400).json({success:false,message:'Invalid task input.'});
     const data = await prisma.$transaction(async tx => {
       if(parsed.data.projectId) await tx.project.findFirstOrThrow({where:{id:parsed.data.projectId,deletedAt:null}});
+      if(parsed.data.assigneeId) await tx.user.findFirstOrThrow({where:{
+        id:parsed.data.assigneeId,deletedAt:null,isActive:true,employee:{is:{deletedAt:null,status:'ACTIVE'}}
+      },select:{id:true}});
       const saved = await tx.task.create({data:{...parsed.data,creatorId:req.user!.userId} as Prisma.TaskUncheckedCreateInput});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Task',
         entityId:saved.id,description:'Create task'}});
@@ -503,6 +506,9 @@ router.put('/tasks/:id', authenticate, checkPermission('tasks', 'update'), async
       return void res.status(400).json({success:false,message:'Invalid task input.'});
     const data = await prisma.$transaction(async tx => {
       if(parsed.data.projectId) await tx.project.findFirstOrThrow({where:{id:parsed.data.projectId,deletedAt:null}});
+      if(parsed.data.assigneeId) await tx.user.findFirstOrThrow({where:{
+        id:parsed.data.assigneeId,deletedAt:null,isActive:true,employee:{is:{deletedAt:null,status:'ACTIVE'}}
+      },select:{id:true}});
       const saved = await tx.task.update({where:{id:req.params.id,deletedAt:null},data:parsed.data});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Task',
         entityId:saved.id,description:'Update task'}});
@@ -711,7 +717,7 @@ const employeeFields = z.object({
   designation:z.string().max(120).optional(), joiningDate:dateInput, salary:money.optional(),
   address:z.string().max(500).optional(), city:z.string().max(100).optional(), state:z.string().max(100).optional()
 }).strict();
-const publicEmployee = {id:true,employeeId:true,firstName:true,lastName:true,email:true,phone:true,
+const publicEmployee = {userId:true,id:true,employeeId:true,firstName:true,lastName:true,email:true,phone:true,
   department:true,designation:true,joiningDate:true,status:true,createdAt:true,city:true,state:true,address:true};
 router.get('/employees', authenticate, checkPermission('employees','read'), async (req,res,next) => {
   try {
@@ -839,7 +845,7 @@ const eventInput = z.object({
   type: z.nativeEnum(EventType).optional(), startTime: z.string().pipe(z.coerce.date()),
   endTime: z.string().pipe(z.coerce.date()), isAllDay: z.boolean().optional(),
   location: z.string().max(500).optional(), color: z.string().max(40).optional()
-}).strict().refine(e => e.endTime >= e.startTime);
+}).strict().refine(e => e.endTime > e.startTime);
 
 router.post('/calendar', authenticate, saveEvent);
 router.put('/calendar/:id', authenticate, saveEvent);
@@ -920,22 +926,29 @@ router.get('/dashboard/stats', authenticate,
   checkPermission('clients','read'), checkPermission('projects','read'),
   checkPermission('invoices','read'), checkPermission('payments','read'), async (req, res, next) => {
   try {
+    const range=z.object({from:z.string().date(),to:z.string().date()}).refine(r=>r.from<=r.to).safeParse(req.query);
+    const filtered=req.query.from!==undefined || req.query.to!==undefined;
+    if(filtered && !range.success) return void res.status(400).json({success:false,message:'Invalid reporting period'});
+    const period=range.success ? {
+      gte:new Date(range.data.from+'T00:00:00+05:30'),
+      lt:new Date(Date.parse(range.data.to+'T00:00:00+05:30')+86400000)
+    } : undefined;
     const [clientsCount, projectsCount, invoicesCount, pendingPayments] = await Promise.all([
-      prisma.client.count({ where: { deletedAt: null } }),
-      prisma.project.count({ where: { deletedAt: null, status: 'IN_PROGRESS' } }),
-      prisma.invoice.count({ where: { deletedAt: null } }),
+      prisma.client.count({ where: { createdAt:period, deletedAt: null } }),
+      prisma.project.count({ where: { createdAt:period, deletedAt: null, status: 'IN_PROGRESS' } }),
+      prisma.invoice.count({ where: { issueDate:period, deletedAt: null } }),
       prisma.invoice.aggregate({
-        where: { status: { in: ['SENT', 'VIEWED', 'PARTIALLY_PAID', 'OVERDUE'] }, deletedAt: null },
+        where: { issueDate:period, currency:'INR', status: { in: ['SENT', 'VIEWED', 'PARTIALLY_PAID', 'OVERDUE'] }, deletedAt: null },
         _sum: { totalAmount: true, paidAmount: true },
       }),
     ]);
 
     const totalRevenue = await prisma.payment.aggregate({
-      where: { status: 'COMPLETED' },
+      where: { paymentDate:period, currency:'INR', status: 'COMPLETED' },
       _sum: { amount: true },
     });
 
-    const pendingSum = (Number(pendingPayments._sum.totalAmount) || 0) - (Number(pendingPayments._sum.paidAmount) || 0);
+    const pendingSum = Number(new Prisma.Decimal(pendingPayments._sum.totalAmount ?? 0).minus(pendingPayments._sum.paidAmount ?? 0));
 
     res.json({
       success: true,

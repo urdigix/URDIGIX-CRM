@@ -81,7 +81,7 @@ export const DocumentsPage: React.FC = () => {
             <Button variant="outline" onClick={() => setIsFolderModalOpen(true)} icon={<Plus className="h-4 w-4" />}>
               New Folder
             </Button>
-            <input hidden type="file" ref={fileInput} onChange={handleFileUpload} accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
+            <input aria-label="Upload document" hidden type="file" ref={fileInput} onChange={handleFileUpload} accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
             <Button onClick={() => {versionId.current="";fileInput.current?.click()}} icon={<Upload className="h-4 w-4" />}>
               Upload File
             </Button>
@@ -110,7 +110,7 @@ export const DocumentsPage: React.FC = () => {
                 <span>By: {doc.uploadedByName}</span>
                 {doc.type !== 'folder' && <button onClick={()=>{versionId.current=doc.id;fileInput.current?.click()}}>New version</button>}
                 {doc.type !== 'folder' && <button onClick={() => documentService.download(doc.id,doc.name).catch(() => toast.error('Download failed.'))}>Download</button>}
-                <button onClick={() => handleDelete(doc.id)} className="text-rose-500 hover:text-rose-600 p-1">
+                <button aria-label="Archive document" title="Archive document" onClick={() => handleDelete(doc.id)} className="text-rose-500 hover:text-rose-600 p-1">
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>

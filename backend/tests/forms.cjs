@@ -33,7 +33,7 @@ async function open(route){
   await delay(260);
 }
 async function submit(values){
-  const inputs=[...w.document.querySelectorAll('form input,form textarea')];
+  const inputs=[...w.document.querySelectorAll('form input:not([type=search]),form textarea')];
   assert.equal(inputs.length,values.length,'field count at '+w.location.pathname);
   inputs.forEach((el,i)=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,values[i]);
@@ -52,16 +52,27 @@ async function run(){
   const date='2026-12-12',end='2026-12-15';
   for(const [route,label,values,model,where] of [
     ['clients','Add Client',[key,'User',email,'1234567890','Testing','Test','City','State','123456'],'client',{email}],
-    ['projects','Create Project',[key,'Test',key,'100',date,end],'project',{name:key}],
-    ['tasks','Add Task',[key,'Test',key,'Test',end],'task',{title:key}],
-    ['invoices','Create Invoice',[key,key,key,date,end,'100'],'invoice',{invoiceNumber:key}],
-    ['payments','Record Payment',[key,key,'20',key,date],'payment',{transactionId:key}],
+    ['projects','Create Project',[key,'Test','100',date,end],'project',{name:key}],
+    ['tasks','Add Task',[key,'Test',end],'task',{title:key}],
+    ['invoices','Create Invoice',[key,date,end,'100'],'invoice',{invoiceNumber:key}],
+    ['payments','Record Payment',['20',key,date],'payment',{transactionId:key}],
     ['employees','Add Employee',[key,'Test',email,'1234567890','Sales','Lead',date,'100'],'employee',{email}],
     ['calendar','Schedule Event',[key,'Testing',date+'T10:00',date+'T11:00','Room'],'calendarEvent',{title:key}]
   ]){
     await open('/'+route);
     const button=[...w.document.querySelectorAll('button')].find(el=>el.textContent.trim()===label);
     assert.ok(button,route);button.click();await delay(80);
+    for(const field of ['Client','Project','Invoice']){
+      const select=w.document.querySelector('form select[aria-label="'+field+'"]');
+      if(!select)continue;
+      const matchOption=()=>[...select.options].find(o=>o.text.startsWith(key+' ·'));
+      for(let i=0;i<100 && !matchOption();i++)await delay(50);
+      const option=matchOption();
+      assert.ok(option,field+' picker');
+      select.value=option.value;
+      select.dispatchEvent(new w.Event('change',{bubbles:true}));
+      await delay(70);
+    }
     await submit(values);
     assert.ok(responses.some(([method,url,status])=>method==='POST'&&url==='/api/'+route&&status===201),route+' POST');
     const record=await db[model].findFirst({where});
@@ -96,6 +107,12 @@ async function run(){
   await delay(70);
   const rows=()=>w.document.querySelectorAll('main tbody tr');
   assert.equal(rows().length,10);
+  const heading=[...w.document.querySelectorAll('main th button')].find(el=>el.textContent.toLowerCase().includes('email'));
+  assert.ok(heading);
+  heading.click();await delay(60);
+  heading.click();await delay(60);
+  assert.ok(rows()[0].textContent.includes(prefix+'11'));
+  heading.click();await delay(60);
   w.document.querySelector('[aria-label="Next page"]').click();await delay(70);
   assert.equal(rows().length,2);
   assert.ok(rows()[1].textContent.includes(prefix+'11'));

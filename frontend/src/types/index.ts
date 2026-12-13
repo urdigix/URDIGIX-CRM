@@ -156,6 +156,7 @@ export interface InvoiceItem {
 
 // ─── Payment ─────────────────────────────────────────────────
 export interface Payment {
+  currency?:string;
   id: string;
   invoiceId: string;
   invoiceNumber: string;
@@ -172,6 +173,7 @@ export interface Payment {
 
 // ─── Employee ────────────────────────────────────────────────
 export interface Employee {
+  userId?:string;
   id: string;
   firstName: string;
   lastName: string;

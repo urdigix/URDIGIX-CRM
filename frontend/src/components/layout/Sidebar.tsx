@@ -46,7 +46,7 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       className={clsx(
-        'sidebar-gradient h-screen flex flex-col justify-between transition-all duration-300 relative text-slate-400 select-none z-30',
+        'sidebar-gradient h-screen flex flex-col justify-between transition-colors duration-300 relative text-slate-400 select-none z-30',
         sidebarCollapsed ? 'w-16 md:w-20 shrink-0' : 'w-16 md:w-64 shrink-0'
       )}
     >
@@ -61,7 +61,7 @@ export const Sidebar: React.FC = () => {
             </div>
           )}
         </div>
-        <button
+        <button aria-label="Toggle sidebar" title="Toggle sidebar"
           onClick={toggleSidebar}
           className="hidden md:block absolute -right-3.5 top-8 bg-slate-900 border border-slate-800 p-1.5 rounded-full text-slate-400 hover:text-white shrink-0 hover:bg-slate-800 transition-colors shadow-lg"
         >

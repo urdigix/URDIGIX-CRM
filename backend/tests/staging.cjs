@@ -27,6 +27,9 @@ async function run(){
   const role = await db.role.upsert({where:{name:'SUPER_ADMIN'},update:{},create:{name:'SUPER_ADMIN',displayName:'Audit'}});
   const user = await db.user.create({data:{firstName:'Test',lastName:'Audit',email,passwordHash:await require('bcryptjs').hash(password,10),roles:{create:{roleId:role.id}}}});
   const login=async()=>{token=(await call('POST','auth/login',{email,password})).token};
+  delete process.env.SMTP_HOST;
+  await call('POST','auth/forgot-password',{email},503);
+  process.env.SMTP_HOST='localhost';
   const original=await call('POST','auth/login',{email,password});
   token=original.token;
   const rotated=await call('POST','auth/refresh',{refreshToken:original.refreshToken});
@@ -57,6 +60,21 @@ async function run(){
   }
   console.log('PASS role grants and revocation');
   console.log('PASS login/logout and profile readback');
+  const adminToken=token;
+  for(const name of ['ADMIN','MANAGER','EMPLOYEE','VIEWER']){
+    const assigned=await db.role.upsert({where:{name},update:{},create:{name,displayName:name}});
+    const address=randomUUID()+'@example.test';
+    await db.user.create({data:{firstName:'Example',lastName:name,email:address,passwordHash:user.passwordHash,roles:{create:{roleId:assigned.id}}}});
+    token=(await call('POST','auth/login',{email:address,password})).token;
+    await call('GET','clients',undefined,403);
+    await db.rolePermission.create({data:{roleId:assigned.id,permissionId:perm.id}});
+    await call('GET','clients');
+    await call('POST','clients',{},403);
+    await db.rolePermission.deleteMany({where:{roleId:assigned.id,permissionId:perm.id}});
+    await call('GET','clients',undefined,403);
+  }
+  token=adminToken;
+  console.log('PASS four non-super roles: client read grant, write denied and read revoked');
   const client=await call('POST','clients',{companyName:'Synthetic',contactPerson:'Test',email},201);
   assert.equal((await db.client.findUnique({where:{id:client.id}})).email,email);
   const extra=await call('POST','clients',{companyName:'Temporary',contactPerson:'Test',email:randomUUID()+'@example.test'},201);
@@ -86,7 +104,11 @@ async function run(){
   assert.equal((await call('GET','dashboard/stats')).totalClients,await db.client.count({where:{deletedAt:null}}));
   console.log('PASS client project task CRUD, activities, notification read and dashboard count');
   const today='2026-12-12', bill={invoiceNumber:randomUUID(),clientId:client.id,issueDate:today,dueDate:today,totalAmount:100,subtotal:100,items:[{description:'Test',quantity:1,unitPrice:100,totalPrice:100}]};
+  await call('POST','calendar',{title:'Invalid',startTime:today,endTime:today},400);
+  await call('POST','invoices',{...bill,dueDate:'2026-12-10'},400);
   const inv=await call('POST','invoices',bill,201);
+  await call('POST','invoices',bill,409);
+  await call('POST','invoices',{...bill,subtotal:100.001,totalAmount:100.001},400);
   const path='invoices/'+inv.id;
   await call('PUT',path,{dueDate:'2026-12-20'});
   assert.equal((await db.invoice.findUnique({where:{id:inv.id}})).dueDate.toISOString().slice(0,10),'2026-12-20');
@@ -105,13 +127,39 @@ async function run(){
   assert.match(String(race.find(r=>r.status==='rejected').reason),/409/);
   const result=await read();
   assert.equal(result.status,'PAID');assert.equal(result.paidAmount.toString(),'100');assert.equal(result.payments.length,2);
+  const linked=await call('POST','projects',{name:'Linked',clientId:client.id,status:'IN_PROGRESS'},201);
+  const employee=await call('POST','employees',{employeeId:randomUUID(),firstName:'Linked',lastName:'Tester',email:randomUUID()+'@example.test',joiningDate:today},201);
+  // Employee provisioning has no UI for linking an existing account. Use an isolated fixture.
+  await db.employee.update({where:{id:employee.id},data:{userId:user.id}});
+  const assignedTask=await call('POST','tasks',{title:'Assigned',assigneeId:user.id,projectId:linked.id},201);
+  assert.equal((await db.task.findUnique({where:{id:assignedTask.id}})).assigneeId,user.id);
+  const decimal=await call('POST','invoices',{...bill,projectId:linked.id,invoiceNumber:randomUUID(),status:'SENT',
+    subtotal:123.45,totalAmount:123.45,items:[{description:'Sample',quantity:1,unitPrice:123.45,totalPrice:123.45}]},201);
+  const range='dashboard/stats?from='+today+'&to='+today;
+  await call('GET','dashboard/stats?from=2026-12-13&to=2026-12-10',undefined,400);
+  for(const [amount,pending,revenue] of [[40.10,83.35,140.10],[83.35,0,223.45]]){
+    await call('POST','payments',{...pay,invoiceId:decimal.id,transactionId:randomUUID(),amount},201);
+    const stats=await call('GET',range);
+    assert.equal(stats.pendingPayments,pending);
+    assert.equal(stats.totalRevenue,revenue);
+  }
+  assert.equal((await db.invoice.findUnique({where:{id:decimal.id}})).paidAmount.toString(),'123.45');
+  const meeting=await call('POST','calendar',{title:'Linked',startTime:today+'T00:10:00+05:30',endTime:today+'T01:00:00+05:30'},201);
+  assert.equal((await db.calendarEvent.findUnique({where:{id:meeting.id}})).startTime.toISOString(),'2026-12-11T18:40:00.000Z');
+  const folder=await call('POST','documents/folder',{name:'Linked',projectId:linked.id},201);
+  const upload=new FormData();upload.append('file',new Blob(['Linked'],{type:'text/plain'}),'linked.txt');
+  upload.append('projectId',linked.id);upload.append('parentId',folder.id);
+  const doc=await call('POST','documents/upload',upload,201);
+  assert.equal((await call('GET','documents/'+doc.id+'/download')).toString(),'Linked');
+  assert.equal(await db.activityLog.count({where:{entityId:assignedTask.id,userId:user.id,action:'CREATE'}}),1);
+  console.log('PASS linked project, assignment, INR 123.45, dashboard 223.45, IST, folder, document and actor');
   const other=await call('POST','invoices',{...bill,invoiceNumber:randomUUID()},201);
   await call('DELETE','invoices/'+other.id);
   assert.equal((await db.invoice.findUnique({where:{id:other.id}})).status,'CANCELLED');
   console.log('PASS client, invoice, PDF, cancellation, duplicate and concurrent payments');
   for (const [route,model,field,body] of [
     ['employees','employee','firstName',{employeeId:randomUUID(),firstName:'Test',lastName:'Audit',email,joiningDate:today}],
-    ['calendar','calendarEvent','title',{title:'Test',startTime:today,endTime:today}]
+    ['calendar','calendarEvent','title',{title:'Test',startTime:today,endTime:today+'T01:00:00Z'}]
   ]) {
     const row=await call('POST',route,body,201);
     const readRow=()=>db[model].findUnique({where:{id:row.id}});
