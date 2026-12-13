@@ -142,3 +142,15 @@ PASS Chromium 158, Firefox 162 and WebKit 27.2 each ran 12 routes × nine sizes,
 - frontend/src/main.tsx
 - frontend/src/services/dataService.ts
 - frontend/src/types/index.ts
+
+## Follow-up verification
+
+BLOCKED Off-site backup. The connected Coolify team displayed zero storage destinations and the owner confirmed there is no bucket. Local copies cannot establish off-site recovery. Configure a private target, encryption and separate key custody before scheduling paired database and upload backups. Verify restoration in isolation before relying on them.
+
+PASS Isolated aggregate reconciliation. From backend, node checks/reconcile.cjs reads a fixed SQL statement under a read-only PostgreSQL transaction. It prints counts and INR sums only. Exit 1 indicates inconsistent invoice payments, balances or references. Exit 2 indicates unavailable evidence. Unallocated completed receipts are reported separately because linking to an invoice is optional. The fresh PostgreSQL 16 fixture returned one client, one active project, five invoices, INR 223.45 completed and zero outstanding. All three inconsistency counts and unallocated receipts were zero.
+
+BLOCKED Production reconciliation. The signed-in dashboard showed one client, zero active projects, zero invoices and INR 0 pending. The production dashboard still shows the old May 2024 caption. Compare the unfiltered API snapshot to all-time SQL first. Do not compare the isolated data to production. Browser policy blocked the follow-up module read. No live database result was obtained.
+
+Additional files
+- backend/checks/reconcile.cjs
+- backend/checks/reconcile.sql
