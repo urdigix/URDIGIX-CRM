@@ -1,4 +1,7 @@
+import {invoiceAmounts} from './amounts';
 import RecordPicker from '../../components/ui/RecordPicker';
+import {localTime} from '../calendar/dates';
+const money=(row:any,n:number)=>n.toLocaleString('en-IN',{style:'currency',currency:row.currency||'INR'});
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -24,6 +27,9 @@ export const InvoicesPage: React.FC = () => {
   const [issueDate, setIssueDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [total, setTotal] = useState('');
+  const [discount,setDiscount]=useState('0');
+  const [tax,setTax]=useState('0');
+  const amounts=invoiceAmounts(Number(total),Number(discount),Number(tax));
 
   const fetchInvoices = async () => {
     try {
@@ -51,7 +57,7 @@ export const InvoicesPage: React.FC = () => {
         projectId: selectedProjectId,
         issueDate,
         dueDate,
-        total: Number(total),
+        subtotal:Number(total),discountRate:Number(discount),taxRate:Number(tax),total:amounts.total,
         paidAmount: 0,
         status: 'draft',
         createdAt: new Date().toISOString().split('T')[0],
@@ -64,7 +70,7 @@ export const InvoicesPage: React.FC = () => {
       setSelectedProjectId('');
       setIssueDate('');
       setDueDate('');
-      setTotal('');
+      setTotal('');setDiscount('0');setTax('0');
     } catch (error) {
       toast.error('Failed to create invoice.');
     } finally { setSubmitting(false); }
@@ -90,8 +96,12 @@ export const InvoicesPage: React.FC = () => {
     { header: 'Project', accessor: 'projectName' as const },
     { header: 'Issue Date', accessor: 'issueDate' as const },
     { header: 'Due Date', accessor: 'dueDate' as const },
-    { header: 'Amount', accessor: (row: any) => <span>₹{row.total.toLocaleString('en-IN')}</span> },
-    { header: 'Status', accessor: (row: any) => <StatusBadge status={row.status} /> },
+    { header: 'Amount', accessor: (row: any) => <span>{money(row,row.total)}</span> },
+    { header: 'Paid', accessor:(row:any)=>money(row,row.paidAmount) },
+    { header: 'Balance', accessor:(row:any)=>['cancelled','refunded'].includes(row.status)?'—':money(row,Math.max(0,row.total-row.paidAmount)) },
+    { header: 'Status', accessor: (row: any) => <div><StatusBadge status={row.status} />
+      {['sent','viewed','partially_paid'].includes(row.status) && row.paidAmount<row.total && row.dueDate && row.dueDate<localTime(new Date()).slice(0,10) && <StatusBadge status="overdue"/>}
+    </div> },
     {
       header: 'Actions',
       accessor: (row: any) => (
@@ -142,7 +152,12 @@ export const InvoicesPage: React.FC = () => {
             <Input type="date" label="Issue Date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
             <Input type="date" label="Due Date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
           </div>
-          <Input type="number" min="0" step="0.01" label="Total Amount (INR)" value={total} onChange={(e) => setTotal(e.target.value)} required />
+          <Input type="number" min="0" step="0.01" max="9999999999999.99" label="Subtotal (INR)" value={total} onChange={(e) => setTotal(e.target.value)} required />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input type="number" label="Discount (%)" min="0" max="100" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)} required/>
+            <Input type="number" label="Tax after discount (%)" min="0" max="100" step="0.01" value={tax} onChange={e=>setTax(e.target.value)} required/>
+          </div>
+          <output aria-live="polite" className="text-sm">Discount ₹{amounts.discount.toFixed(2)} · Tax ₹{amounts.tax.toFixed(2)} · Total ₹{amounts.total.toFixed(2)}</output>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
             <Button loading={submitting} type="submit">Create Invoice</Button>

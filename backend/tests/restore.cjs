@@ -14,7 +14,8 @@ async function verify(){
  assert.equal(invoice.paidAmount.toString(),'123.45');
  assert.deepEqual(invoice.payments.map(p=>p.amount.toString()).sort(),['40.1','83.35']);
  assert.ok(invoice.payments.every(p=>p.clientId===client.id));
- const meeting=await db.calendarEvent.findFirstOrThrow({where:{title:'Linked',creatorId:employee.userId}});
+ assert.equal(employee.userId,task.assigneeId);
+ const meeting=await db.calendarEvent.findFirstOrThrow({where:{title:'Linked',creatorId:task.creatorId}});
  const doc=await db.document.findFirstOrThrow({where:{type:'FILE',projectId:project.id,uploadedById:meeting.creatorId}});
  assert.equal(fs.readFileSync(path.join(process.env.RESTORED_UPLOADS,path.basename(doc.url)),'utf8'),'Linked');
  const ids=[client,project,task,invoice,employee,meeting,doc,...invoice.payments].map(x=>x.id);

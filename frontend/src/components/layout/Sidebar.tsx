@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import Avatar from '../ui/Avatar';
 
-export const Sidebar: React.FC = () => {
+export const Sidebar: React.FC<{allowed:(path:string)=>boolean}> = ({allowed}) => {
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const user = useAppStore((state) => state.user);
@@ -71,7 +71,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Nav list */}
       <nav className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-1.5">
-        {navItems.map((item) => (
+        {navItems.filter(item=>allowed(item.path)).map((item) => (
           <NavLink
             key={item.name}
             to={item.path} aria-label={item.name} title={item.name}

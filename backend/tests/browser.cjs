@@ -17,7 +17,7 @@ async function run(){
  const key='QA-URD-'+randomUUID().slice(0,8),email=key+'@example.test',password=randomUUID();
  await db.user.create({data:{email,firstName:'QA',lastName:'Audit',passwordHash:await require('bcryptjs').hash(password,10),
  roles:{create:{role:{connectOrCreate:{where:{name:'SUPER_ADMIN'},create:{name:'SUPER_ADMIN',displayName:'Audit'}}}}}}});
- await db.client.create({data:{email,companyName:key,contactPerson:'Tester'}});
+ const client=await db.client.create({data:{email,companyName:key,contactPerson:'Tester'}});
  const engine=process.env.ENGINE||'chromium';
  const bundled=process.env.BUNDLED ? (await import(require.resolve('@sparticuz/chromium'))).default:null;
  browser=await require('playwright')[engine].launch(bundled?{args:bundled.args,executablePath:await bundled.executablePath()}:process.env.BROWSER_PATH?{executablePath:process.env.BROWSER_PATH}:{});
@@ -76,6 +76,30 @@ async function run(){
    }
    console.log('DB revenue',String((await db.payment.aggregate({where:{status:'COMPLETED',currency:'INR'},_sum:{amount:true}}))._sum.amount));
  }
+ await p.goto(base+'/settings');
+ await p.getByText('Security & Auth',{exact:true}).click();
+ await p.getByText('Link employee accounts',{exact:true}).click();
+ await p.goto(base+'/documents');
+ await p.getByText('New Folder',{exact:true}).click();
+ await p.getByLabel('Folder Name').fill(key);
+ await p.getByText('Create Folder',{exact:true}).click();
+ const action=(name,button)=>p.getByText(name,{exact:true}).locator('../../..').getByRole('button',{name:button,exact:true});
+ await action(key,'Open').click();
+ await p.getByText('Back',{exact:true}).waitFor();
+ await p.locator('input[type=file]').setInputFiles({name:key+'.txt',mimeType:'text/plain',buffer:Buffer.from('Preview '+key)});
+ await action(key+'.txt','Preview').click();
+ await p.getByRole('dialog').getByText('Preview '+key).waitFor();
+ await p.keyboard.press('Escape');
+ await action(key+'.txt','Rename or move').click();
+ await p.getByLabel('Item name').fill(key+'-moved.txt');
+ await p.getByLabel('Destination').selectOption('');
+ await p.getByText('Save changes',{exact:true}).click();
+ await p.getByRole('dialog').waitFor({state:'hidden'});
+ await p.reload();
+ await action(key+'-moved.txt','Download').waitFor();
+ const moved=await db.document.findFirstOrThrow({where:{name:key+'-moved.txt'}});
+ assert.equal(moved.parentId,null);
+ console.log('PASS settings account panel, folder, upload, text preview, rename, move, reload and database readback');
  await p.goto(base+'/calendar');
  await p.locator('[aria-current=date]').waitFor();
  await p.getByLabel('Next month').click();
@@ -96,6 +120,19 @@ async function run(){
  p.once('dialog',d=>d.accept());
  await p.locator('button').filter({hasText:'Archive'}).last().click();
  await p.getByTitle(key+' changed').waitFor({state:'hidden'});
+ if(process.env.EXPORT_DIR){
+   const payment=await db.payment.create({data:{clientId:client.id,transactionId:key,amount:25,method:'CASH',status:'COMPLETED',paymentDate:new Date()}});
+   await p.goto(base+'/payments');
+   const row=p.getByRole('row').filter({hasText:key});
+   await row.getByRole('button',{name:'Reverse payment'}).click();
+   const button=p.getByRole('button',{name:'Confirm full reversal'});
+   assert.ok(await button.isDisabled());
+   await p.getByLabel('Reason (exclude private details)').fill('Duplicate entry');
+   await button.click();
+   await row.getByText('reversed',{exact:false}).waitFor();
+   assert.equal((await db.paymentReversal.findUniqueOrThrow({where:{paymentId:payment.id}})).reason,'Duplicate entry');
+   console.log('PASS full reversal confirmation and reason readback');
+ }
  assert.equal(errors.length,0,errors.join(' '));
  console.log('PASS calendar create, IST date, reload, edit, archive, month navigation and both dashboard links');
 }

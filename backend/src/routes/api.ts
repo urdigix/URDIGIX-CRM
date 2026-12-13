@@ -240,6 +240,16 @@ router.post('/auth/refresh', async (req, res, next) => {
   }
 });
 
+router.get('/auth/modules',authenticate,async(req,res,next)=>{
+  try{
+    const admin=req.user!.roles.includes('SUPER_ADMIN');
+    const permissions=admin?[]:await prisma.permission.findMany({
+      where:{action:'read',roles:{some:{role:{name:{in:req.user!.roles as any}}}}},select:{module:true}
+    });
+    res.json({success:true,data:{admin,modules:permissions.map(p=>p.module)}});
+  }catch(error){next(error);}
+});
+
 router.get('/auth/me', authenticate, async (req, res, next) => {
   try {
     const user = await prisma.user.findUnique({
@@ -570,17 +580,25 @@ router.get('/invoices', authenticate, checkPermission('invoices', 'read'), async
 
 const dateInput = z.string().pipe(z.coerce.date());
 const money = z.number().finite().nonnegative().max(9999999999999.99).multipleOf(0.01);
+const rate=z.number().finite().min(0).max(100).multipleOf(0.01).default(0);
+function calculateInvoice(subtotal:number,discountRate=0,taxRate=0){
+  const gross=new Prisma.Decimal(subtotal);
+  const discountAmount=gross.mul(discountRate).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP);
+  const net=gross.minus(discountAmount);
+  const taxAmount=net.mul(taxRate).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP);
+  return {discountAmount,taxAmount,totalAmount:net.plus(taxAmount)};
+}
 const invoiceInput = z.object({
   invoiceNumber: z.string().trim().min(1).max(100), clientId: z.string().uuid(),
   projectId: z.string().uuid().optional(), issueDate: dateInput, dueDate: dateInput,
-  subtotal: money, totalAmount: money, paidAmount: z.literal(0).optional(),
+  discountRate:rate,taxRate:rate,subtotal: money, totalAmount: money, paidAmount: z.literal(0).optional(),
   status: z.enum(['DRAFT','SENT']).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   notes: z.string().max(5000).optional(),
   items: z.array(z.object({ description: z.string().min(1).max(1000), quantity: z.number().positive(),
     unitPrice: money, totalPrice: money }).strict()).min(1).max(500)
-}).strict().refine(v => v.dueDate >= v.issueDate && v.totalAmount === v.subtotal &&
+}).strict().refine(v => v.dueDate >= v.issueDate && calculateInvoice(v.subtotal,v.discountRate,v.taxRate).totalAmount.eq(v.totalAmount) &&
   v.items.every(x => new Prisma.Decimal(x.quantity).mul(x.unitPrice).toDecimalPlaces(2).eq(x.totalPrice)) &&
-  v.items.reduce((sum,x) => sum.plus(x.totalPrice),new Prisma.Decimal(0)).eq(v.totalAmount));
+  v.items.reduce((sum,x) => sum.plus(x.totalPrice),new Prisma.Decimal(0)).eq(v.subtotal));
 
 router.post('/invoices', authenticate, checkPermission('invoices','create'), async (req,res,next) => {
   try {
@@ -590,7 +608,7 @@ router.post('/invoices', authenticate, checkPermission('invoices','create'), asy
     const data = await prisma.$transaction(async tx => {
       await tx.client.findFirstOrThrow({where:{id:fields.clientId, deletedAt:null}});
       if (fields.projectId) await tx.project.findFirstOrThrow({where:{id:fields.projectId, clientId:fields.clientId, deletedAt:null}});
-      const invoice = await tx.invoice.create({data:{...fields,items:{create:items}} as Prisma.InvoiceUncheckedCreateInput,include:{items:true}});
+      const invoice = await tx.invoice.create({data:{...fields,...calculateInvoice(fields.subtotal,fields.discountRate,fields.taxRate),items:{create:items}} as Prisma.InvoiceUncheckedCreateInput,include:{items:true}});
       await tx.activityLog.create({data:{userId:req.user!.userId,action:'CREATE',entityType:'Invoice',entityId:invoice.id,description:'Created invoice'}});
       return invoice;
     });
@@ -634,7 +652,9 @@ router.get('/invoices/:id/pdf', authenticate, checkPermission('invoices', 'read'
       return;
     }
 
-    const doc = generateInvoicePDF(invoice as any);
+    const profile=await prisma.setting.findUnique({where:{id:profileId}});
+    const seller=profile?companyProfile.parse(JSON.parse(profile.value)):undefined;
+    const doc = generateInvoicePDF(invoice as any,seller);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename=Invoice-${invoice.id}.pdf`);
     doc.pipe(res);
@@ -650,7 +670,7 @@ router.get('/invoices/:id/pdf', authenticate, checkPermission('invoices', 'read'
 router.get('/payments', authenticate, checkPermission('payments', 'read'), async (req, res, next) => {
   try {
     const payments = await prisma.payment.findMany({
-      include: { client: true, invoice: true },
+      include: { client: true, invoice: true, reversal:{select:{createdAt:true}} },
       orderBy: { paymentDate: 'desc' },
     });
     res.json({ success: true, data: payments });
@@ -679,10 +699,13 @@ router.post('/payments', authenticate, checkPermission('payments', 'create'), as
     const conflict = new Error('Payment conflict');
     const payment = await prisma.$transaction(async tx => {
       await tx.client.findFirstOrThrow({ where: { id: data.clientId, deletedAt: null } });
+      let initialStatus:string|undefined;
       if (data.invoiceId) {
         const where: Prisma.InvoiceWhereUniqueInput = { id: data.invoiceId, clientId: data.clientId, currency: data.currency,
           deletedAt: null, status: { notIn: ['CANCELLED','REFUNDED','PAID'] } };
         if (data.status === 'COMPLETED') {
+          const previous=await tx.invoice.findUniqueOrThrow({where,select:{status:true,paidAmount:true}});
+          if(previous.paidAmount.isZero())initialStatus=previous.status;
           // UPDATE locks the row. Throwing rolls back the increment on excess or duplicate.
           const invoice = await tx.invoice.update({ where, data: { paidAmount: { increment: data.amount } } });
           if (invoice.paidAmount.gt(invoice.totalAmount)) throw conflict;
@@ -693,7 +716,7 @@ router.post('/payments', authenticate, checkPermission('payments', 'create'), as
       }
       const saved = await tx.payment.create({ data: data as Prisma.PaymentUncheckedCreateInput });
       await tx.activityLog.create({ data: { userId: req.user!.userId, action: 'CREATE',
-        entityType: 'Payment', entityId: saved.id, description: 'Recorded payment' } });
+        entityType: 'Payment', entityId: saved.id, metadata:initialStatus?{initialStatus}:undefined, description: 'Recorded payment' } });
       return saved;
     }).catch(error => {
       if (error === conflict || ['P2002','P2025'].includes(error.code)) return null;
@@ -710,6 +733,51 @@ router.post('/payments', authenticate, checkPermission('payments', 'create'), as
 // ==========================================
 // 7. EMPLOYEE MANAGEMENT MODULE
 // ==========================================
+
+// Bookkeeping correction only. Never initiates a transfer or processor refund.
+router.post('/payments/:id/reverse',authenticate,checkRole(['SUPER_ADMIN']),async(req,res,next)=>{
+  try{
+    const input=z.object({reason:z.string().trim().min(1).max(500)}).strict().safeParse(req.body);
+    if(!input.success)return void res.status(400).json({success:false,message:'A reversal reason is required.'});
+    const userId=req.user!.userId;
+    const paymentId=req.params.id;
+    const conflict=new Error('Payment cannot be reversed');
+    const result=await prisma.$transaction(async tx=>{
+      const payment=await tx.payment.update({where:{id:paymentId,status:'COMPLETED'},data:{status:'CANCELLED'}});
+      if(payment.invoiceId){
+        const inv=await tx.invoice.findFirstOrThrow({where:{id:payment.invoiceId,clientId:payment.clientId,
+          currency:payment.currency,deletedAt:null,status:{in:['PAID','PARTIALLY_PAID','OVERDUE']}}});
+        const balance=inv.paidAmount.minus(payment.amount);
+        if(balance.isNegative())throw conflict;
+        const live=await tx.payment.findMany({where:{invoiceId:inv.id,status:'COMPLETED'},select:{amount:true,currency:true}});
+        if(live.some(row=>row.currency!==inv.currency) ||
+          !live.reduce((sum,row)=>sum.plus(row.amount),new Prisma.Decimal(0)).eq(balance))throw conflict;
+        const day=(d:Date)=>d.toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'});
+        let status:'PARTIALLY_PAID'|'OVERDUE'|'SENT'|'DRAFT'|'VIEWED'='PARTIALLY_PAID';
+        if(balance.isZero()){
+          const history=await tx.payment.findMany({where:{invoiceId:inv.id},select:{id:true}});
+          const prior=await tx.activityLog.findFirst({where:{entityType:'Payment',entityId:{in:history.map(p=>p.id)},
+            action:'CREATE',metadata:{path:['initialStatus'],not:Prisma.AnyNull}},orderBy:{createdAt:'desc'},select:{metadata:true}});
+          const original=(prior?.metadata as {initialStatus?:string}|null)?.initialStatus;
+          status=original==='DRAFT'?'DRAFT':day(inv.dueDate)<day(new Date())?'OVERDUE':original==='VIEWED'?'VIEWED':'SENT';
+        }
+        await tx.invoice.update({where:{id:inv.id},data:{paidAmount:balance,status}});
+        await tx.activityLog.create({data:{userId,action:'UPDATE',entityType:'Invoice',entityId:inv.id,
+          description:'Recalculated invoice after payment reversal',oldValues:{status:inv.status,paid:inv.paidAmount.toString()},
+          newValues:{status,paid:balance.toString(),paymentId}}});
+      }
+      await tx.paymentReversal.create({data:{paymentId,userId,reason:input.data.reason}});
+      await tx.activityLog.create({data:{userId,action:'STATUS_CHANGE',entityType:'Payment',entityId:paymentId,
+        description:'Full payment reversal recorded',oldValues:{status:'COMPLETED'},newValues:{status:'CANCELLED'}}});
+      return {paymentId,status:'CANCELLED'};
+    },{isolationLevel:'Serializable'}).catch(error=>{
+      if(error===conflict||['P2025','P2034','P2002'].includes(error.code))return null;
+      throw error;
+    });
+    if(!result)return void res.status(409).json({success:false,message:'Payment already changed or invoice requires reconciliation.'});
+    res.json({success:true,data:result});
+  }catch(error){next(error);}
+});
 
 const employeeFields = z.object({
   firstName:z.string().trim().min(1).max(100), lastName:z.string().trim().min(1).max(100),
@@ -774,10 +842,14 @@ async function saveDocument(req:import('express').Request,res:import('express').
     const mimeType=file && await fileType(file);
     if(!fields.success || (folder ? !fields.data.name : !mimeType))
       return void res.status(400).json({success:false,message:'Invalid file or folder.'});
-    const {parentId,projectId,name}=fields.data;
+    let {parentId,projectId,name}=fields.data;
     const uploadedById=req.user!.userId;
     const data=await prisma.$transaction(async tx=>{
-      if(parentId) await tx.document.findFirstOrThrow({where:{id:parentId,type:'FOLDER',deletedAt:null}});
+      if(parentId){
+        const parent=await tx.document.findFirstOrThrow({where:{id:parentId,type:'FOLDER',deletedAt:null}});
+        if(projectId && projectId!==parent.projectId)throw Object.assign(new Error('Project mismatch'),{statusCode:409});
+        projectId=parent.projectId??undefined;
+      }
       if(projectId) await tx.project.findFirstOrThrow({where:{id:projectId,deletedAt:null}});
       const metadata=file?{size:BigInt(file.size),url:file.path,mimeType}:{};
       const doc=req.params.id
@@ -786,7 +858,7 @@ async function saveDocument(req:import('express').Request,res:import('express').
       if(file) await tx.documentVersion.create({data:{documentId:doc.id,version:doc.version,url:file.path,size:BigInt(file.size),uploadedById}});
       await tx.activityLog.create({data:{userId:uploadedById,action:req.params.id?'UPDATE':'CREATE',entityType:'Document',entityId:doc.id,description:'Saved document'}});
       return doc;
-    });
+    },{isolationLevel:'Serializable'});
     committed=true;
     res.status(201).json({success:true,data});
   }catch(error){next(error);}
@@ -809,12 +881,41 @@ router.get('/documents/:id/download', authenticate, checkPermission('documents',
   } catch (error) { next(error); }
 });
 
+router.patch('/documents/:id',authenticate,checkPermission('documents','read'),checkPermission('documents','update'),async(req,res,next)=>{
+  try {
+    const input=z.object({name:z.string().trim().min(1).max(200).refine(v=>!/[\\/\x00-\x1F]/.test(v)&&v!=='.'&&v!=='..'),
+      parentId:z.string().uuid().nullable()}).strict().safeParse(req.body);
+    if(!input.success)return void res.status(400).json({success:false,message:'Invalid name or folder.'});
+    const {name,parentId}=input.data;
+    const saved=await prisma.$transaction(async tx=>{
+      const current=await tx.document.findFirstOrThrow({where:{id:req.params.id,deletedAt:null}});
+      if(current.type==='FILE' && path.extname(name).toLowerCase()!==path.extname(current.name).toLowerCase())return null;
+      const seen=new Set([current.id]);
+      let cursor:string|null=parentId;
+      while(cursor){
+        if(seen.has(cursor))return null;
+        seen.add(cursor);
+        const folder:{parentId:string|null}|null=await tx.document.findFirst({where:{id:cursor,type:'FOLDER',
+          projectId:current.projectId,deletedAt:null},select:{parentId:true}});
+        if(!folder)return null;
+        cursor=folder.parentId;
+      }
+      const row=await tx.document.update({where:{id:current.id,deletedAt:null},data:{name,parentId},select:docSelect});
+      await tx.activityLog.create({data:{userId:req.user!.userId,action:'UPDATE',entityType:'Document',entityId:row.id,
+        description:'Changed document name or folder'}});
+      return row;
+    },{isolationLevel:'Serializable'});
+    if(!saved)return void res.status(409).json({success:false,message:'Keep the file extension and choose a valid folder in this project.'});
+    res.json({success:true,data:saved});
+  }catch(error){next(error);}
+});
+
 router.delete('/documents/:id', authenticate, checkPermission('documents', 'delete'), async (req, res, next) => {
   try {
     await prisma.$transaction([
       prisma.document.update({where:{id:req.params.id,deletedAt:null,children:{none:{deletedAt:null}}},data:{deletedAt:new Date()}}),
       prisma.activityLog.create({data:{userId:req.user!.userId,action:'DELETE',entityType:'Document',entityId:req.params.id,description:'Archived document'}})
-    ]);
+    ],{isolationLevel:'Serializable'});
     res.json({ success: true, message: 'Document deleted successfully.' });
   } catch (error) {
     next(error);

@@ -12,6 +12,9 @@ export const errorHandler = (
   res: Response,
   next: NextFunction
 ) => {
+  if ('code' in err && err.code==='LIMIT_FILE_SIZE')return void res.status(413).json({success:false,message:'File too large.'});
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code==='P2034')
+    return void res.status(409).json({success:false,message:'Concurrent update. Refresh and try again.'});
   const statusCode = err.statusCode ?? 500;
   let message = err.message ?? 'Internal Server Error';
   let errors = err.errors ?? null;

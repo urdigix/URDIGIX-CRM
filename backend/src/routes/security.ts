@@ -52,12 +52,33 @@ security.post('/auth/reset-password',limit,async(req,res,next)=>{
 const admin=checkRole(['SUPER_ADMIN']);
 security.get('/settings/access',authenticate,admin,async(_req,res,next)=>{
   try {
-    const [roles,permissions,users]=await Promise.all([
+    const [roles,permissions,users,employees]=await Promise.all([
       prisma.role.findMany({select:{id:true,name:true,permissions:{select:{permissionId:true}}}}),
       prisma.permission.findMany({select:{id:true,module:true,action:true},orderBy:[{module:'asc'},{action:'asc'}]}),
-      prisma.user.findMany({where:{deletedAt:null,isActive:true},select:{id:true,email:true,roles:{select:{roleId:true}}}})
+      prisma.user.findMany({where:{deletedAt:null,isActive:true},select:{id:true,email:true,roles:{select:{roleId:true}},employee:{select:{id:true}}}}),
+      prisma.employee.findMany({where:{deletedAt:null,status:"ACTIVE",userId:null},select:{id:true,employeeId:true,email:true}})
     ]);
-    res.json({success:true,data:{roles,permissions,users}});
+    res.json({success:true,data:{roles,permissions,users,employees}});
+  }catch(error){next(error);}
+});
+
+security.post('/settings/employee-link',authenticate,admin,async(req,res,next)=>{
+  try {
+    const input=z.object({employeeId:z.string().uuid(),userId:z.string().uuid()}).strict().safeParse(req.body);
+    if(!input.success)return void res.status(400).json({success:false});
+    const {employeeId,userId}=input.data;
+    const linked=await prisma.$transaction(async tx=>{
+      const account=await tx.user.findFirst({where:{id:userId,isActive:true,deletedAt:null,employee:null},select:{email:true}});
+      if(!account)return false;
+      const updated=await tx.employee.updateMany({where:{id:employeeId,userId:null,status:'ACTIVE',deletedAt:null,
+        email:{equals:account.email,mode:'insensitive'}},data:{userId}});
+      if(!updated.count)return false;
+      await tx.activityLog.create({data:{userId:req.user!.userId,entityType:'Employee',entityId:employeeId,
+        action:'UPDATE',description:'Linked existing user account',newValues:{userId}}});
+      return true;
+    },{isolationLevel:'Serializable'});
+    if(!linked)return void res.status(409).json({success:false,message:'Account unavailable or employee email mismatch.'});
+    res.json({success:true,data:{employeeId,userId}});
   }catch(error){next(error);}
 });
 

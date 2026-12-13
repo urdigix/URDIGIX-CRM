@@ -198,6 +198,7 @@ model User {
   settings          Setting[]
   createdEvents     CalendarEvent[]
   eventAttendees    EventAttendee[]
+  reversals         PaymentReversal[]
   employee          Employee?
 
   @@index([email])
@@ -519,7 +520,19 @@ model InvoiceItem {
   @@map("invoice_items")
 }
 
+model PaymentReversal {
+  paymentId String @id @map("payment_id")
+  userId String @map("user_id")
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  payment Payment @relation(fields:[paymentId],references:[id],onDelete:Restrict)
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  @@index([userId])
+  @@map("payment_reversals")
+}
+
 model Payment {
+  reversal PaymentReversal?
   id            String        @id @default(uuid())
   transactionId String?       @unique @map("transaction_id")
   clientId      String        @map("client_id")

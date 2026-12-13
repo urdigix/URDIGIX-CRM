@@ -54,7 +54,7 @@ async function run(){
     ['clients','Add Client',[key,'User',email,'1234567890','Testing','Test','City','State','123456'],'client',{email}],
     ['projects','Create Project',[key,'Test','100',date,end],'project',{name:key}],
     ['tasks','Add Task',[key,'Test',end],'task',{title:key}],
-    ['invoices','Create Invoice',[key,date,end,'100'],'invoice',{invoiceNumber:key}],
+    ['invoices','Create Invoice',[key,date,end,'100','10','18'],'invoice',{invoiceNumber:key}],
     ['payments','Record Payment',['20',key,date],'payment',{transactionId:key}],
     ['employees','Add Employee',[key,'Test',email,'1234567890','Sales','Lead',date,'100'],'employee',{email}],
     ['calendar','Schedule Event',[key,'Testing',date+'T10:00',date+'T11:00','Room'],'calendarEvent',{title:key}]
@@ -77,6 +77,7 @@ async function run(){
     assert.ok(responses.some(([method,url,status])=>method==='POST'&&url==='/api/'+route&&status===201),route+' POST');
     const record=await db[model].findFirst({where});
     assert.ok(record,model);
+    if(model==='invoice')assert.equal(record.totalAmount.toString(),'106.2');
     await open('/'+route);
     const match=async()=>{
       const search=w.document.querySelector('main input[placeholder^="Search"]');
@@ -126,6 +127,7 @@ async function run(){
   await submit([key,email,'1234567890','https://example.test','Test','City','State','123456']);
   assert.equal(JSON.parse((await db.setting.findFirst({where:{key:'profile'}})).value).name,key);
   await open('/settings');
+  for(let i=0;i<100 && !w.document.querySelector('form input');i++)await delay(50);
   assert.equal(w.document.querySelector('form input').value,key);
   console.log('PASS settings form readback');
 }
