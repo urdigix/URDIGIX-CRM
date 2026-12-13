@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import Avatar from '../ui/Avatar';
 
-export const Sidebar: React.FC = () => {
+export const Sidebar: React.FC<{allowed:(path:string)=>boolean}> = ({allowed}) => {
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const user = useAppStore((state) => state.user);
@@ -46,7 +46,7 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       className={clsx(
-        'sidebar-gradient h-screen flex flex-col justify-between transition-all duration-300 relative text-slate-400 select-none z-30',
+        'sidebar-gradient h-screen flex flex-col justify-between transition-colors duration-300 relative text-slate-400 select-none z-30',
         sidebarCollapsed ? 'w-16 md:w-20 shrink-0' : 'w-16 md:w-64 shrink-0'
       )}
     >
@@ -61,7 +61,7 @@ export const Sidebar: React.FC = () => {
             </div>
           )}
         </div>
-        <button
+        <button aria-label="Toggle sidebar" title="Toggle sidebar"
           onClick={toggleSidebar}
           className="hidden md:block absolute -right-3.5 top-8 bg-slate-900 border border-slate-800 p-1.5 rounded-full text-slate-400 hover:text-white shrink-0 hover:bg-slate-800 transition-colors shadow-lg"
         >
@@ -71,7 +71,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Nav list */}
       <nav className="flex-1 overflow-y-auto py-5 px-3 flex flex-col gap-1.5">
-        {navItems.map((item) => (
+        {navItems.filter(item=>allowed(item.path)).map((item) => (
           <NavLink
             key={item.name}
             to={item.path} aria-label={item.name} title={item.name}

@@ -48,7 +48,7 @@ export const ReportsPage: React.FC = () => {
     <div className="flex flex-col gap-6 animate-fadeIn">
       <PageHeader
         title="Reports & Analytics"
-        description="Generate financial projections, task velocities, and HR capacity graphs"
+        description="Review completed INR payments and project status totals"
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => handleExport('csv')} icon={<FileDown className="h-4 w-4" />}>
@@ -88,7 +88,7 @@ export const ReportsPage: React.FC = () => {
             <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm uppercase tracking-wider mb-4">Business Performance Summary</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
               <div className="flex flex-col gap-1 border-r border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Billing Revenue</span>
+                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Completed payments (INR)</span>
                 <span className="text-2xl font-extrabold text-slate-850 dark:text-white">₹{revenueReport?.totalRevenue.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex flex-col gap-1 border-r border-slate-100 dark:border-slate-800">

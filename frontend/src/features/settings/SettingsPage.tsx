@@ -72,7 +72,7 @@ export const SettingsPage: React.FC = () => {
     <div className="flex flex-col gap-6 animate-fadeIn">
       <PageHeader
         title="Settings"
-        description="Configure your enterprise profile, system themes, email servers, and user permissions"
+        description="Manage your company profile and review role permissions. Use the header to change theme."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -131,19 +131,11 @@ export const SettingsPage: React.FC = () => {
                 <div className="flex flex-col">
                   <span className="font-bold text-slate-800 dark:text-white text-sm">Role-Based Access Control Active</span>
                   <p className="text-slate-500 text-xs mt-0.5 leading-relaxed">
-                    User privileges are enforced natively on both frontend router levels and API route handlers.
+                    The API checks permissions for protected actions. Super Admins can manage access here.
                   </p>
                 </div>
               </div>
-              <div className="flex flex-col gap-2 text-xs font-semibold text-slate-500">
-                <span className="text-slate-400 font-bold uppercase tracking-wider">System User Roles Enforced:</span>
-                <ul className="list-disc pl-5 flex flex-col gap-1 mt-1 font-medium text-slate-600 dark:text-slate-400">
-                  <li><span className="font-bold text-slate-800 dark:text-white">Super Admin</span>: Full root system developer settings</li>
-                  <li><span className="font-bold text-slate-800 dark:text-white">Admin</span>: Billing, invoicing, projects, and users manager</li>
-                  <li><span className="font-bold text-slate-800 dark:text-white">Manager</span>: Deliverables, task assignments, and progress analytics</li>
-                  <li><span className="font-bold text-slate-800 dark:text-white">Employee</span>: Assigned tasks execution and document updates</li>
-                </ul>
-              </div>
+
             </div>
           ) : null}
         </Card>

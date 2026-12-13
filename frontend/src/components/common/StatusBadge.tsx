@@ -17,6 +17,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       case 'ONLINE':
         return 'success';
       case 'PLANNING':
+      case 'PARTIALLY PAID':
       case 'PENDING':
       case 'ON HOLD':
       case 'PROSPECT':
@@ -33,7 +34,6 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       case 'IN PROGRESS':
       case 'SENT':
       case 'VIEWED':
-      case 'PARTIALLY PAID':
       case 'IN REVIEW':
         return 'info';
       default:

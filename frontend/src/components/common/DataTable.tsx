@@ -40,6 +40,8 @@ export function DataTable<T extends { id: string | number; status?: string }>({
     return String(value).toLowerCase().includes(searchQuery.toLowerCase());
   });
 
+  const [sort,setSort]=useState<{key:keyof T,ascending:boolean}>();
+  if(sort)filteredData.sort((a,b)=>(sort.ascending?1:-1)*String(a[sort.key]??'').localeCompare(String(b[sort.key]??''),'en-IN',{numeric:true,sensitivity:'base'}));
   // Pagination logic
   const totalPages = Math.max(1, Math.ceil(filteredData.length / rowsPerPage));
   const page=Math.min(currentPage,totalPages);
@@ -62,7 +64,7 @@ export function DataTable<T extends { id: string | number; status?: string }>({
         <div className="max-w-xs">
           <Input
             type="text"
-            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder} placeholder={searchPlaceholder}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -86,7 +88,12 @@ export function DataTable<T extends { id: string | number; status?: string }>({
             <tr>
               {columns.map((col, index) => (
                 <th key={index} className="px-6 py-4 font-semibold">
-                  {col.header}
+                  {typeof col.accessor==='function' || col.sortable===false ? col.header :
+                    <button type="button" onClick={()=>{
+                      const key=col.accessor as keyof T;
+                      setSort({key,ascending:sort?.key!==key || !sort.ascending});
+                      setCurrentPage(1);
+                    }}>{col.header} {sort?.key===col.accessor?(sort.ascending?'↑':'↓'):'↕'}</button>}
                 </th>
               ))}
             </tr>

@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import React, { useEffect } from 'react';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
@@ -17,25 +18,37 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   size = 'md',
 }) => {
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleEscape);
+  const ref=React.useRef<HTMLDivElement>(null);
+  const close=React.useRef(onClose);
+  close.current=onClose;
+  useEffect(()=>{
+    if(!isOpen) return;
+    const previous=document.activeElement;
+    const overflow=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    const controls=()=>Array.from(ref.current!.querySelectorAll<HTMLElement>('button,input,textarea,select,a[href],[tabindex="0"]')).filter(el=>!el.matches(':disabled') && el.getClientRects().length);
+    controls()[0]?.focus();
+    function key(e:KeyboardEvent){
+      if(e.key==='Escape') close.current();
+      if(e.key!=='Tab') return;
+      const items=controls();
+      const index=items.indexOf(document.activeElement as HTMLElement);
+      if(index<0 || (e.shiftKey?index===0:index===items.length-1)){
+        e.preventDefault();
+        items[e.shiftKey?items.length-1:0]?.focus();
+      }
     }
-
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleEscape);
+    window.addEventListener('keydown',key);
+    return ()=>{
+      document.body.style.overflow=overflow;
+      window.removeEventListener('keydown',key);
+      if(previous instanceof HTMLElement) previous.focus();
     };
-  }, [isOpen, onClose]);
+  },[isOpen]);
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div 
@@ -44,7 +57,7 @@ export const Modal: React.FC<ModalProps> = ({
       />
 
       {/* Modal Dialog */}
-      <div
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
         className={clsx(
           'relative w-full max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-10 animate-scaleIn overflow-hidden',
           {
@@ -60,7 +73,7 @@ export const Modal: React.FC<ModalProps> = ({
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {title}
           </h3>
-          <button
+          <button aria-label="Close" title="Close"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
@@ -74,7 +87,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
       </div>
     </div>
-  );
+  ,document.body);
 };
 
 export default Modal;

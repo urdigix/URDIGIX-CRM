@@ -11,6 +11,7 @@ import { Plus, Table, LayoutGrid } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const EmployeesPage: React.FC = () => {
+  const [submitting,setSubmitting]=useState(false);
   const [employees, setEmployees] = useState<any[]>([]);
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -43,6 +44,8 @@ export const EmployeesPage: React.FC = () => {
 
   const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await employeeService.create({
         firstName,
@@ -75,7 +78,7 @@ export const EmployeesPage: React.FC = () => {
       setSalary('');
     } catch (error) {
       toast.error('Failed to add employee.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   async function changeEmployee(row:any,archive:boolean) {
@@ -115,13 +118,13 @@ export const EmployeesPage: React.FC = () => {
         actions={
           <div className="flex items-center gap-2">
             <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-1">
-              <button
+              <button aria-label="Table view" title="Table view"
                 onClick={() => setViewMode('table')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'table' ? 'bg-slate-100 dark:bg-slate-800 text-slate-850 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
                 <Table className="h-4 w-4" />
               </button>
-              <button
+              <button aria-label="Grid view" title="Grid view"
                 onClick={() => setViewMode('grid')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-slate-100 dark:bg-slate-800 text-slate-850 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
@@ -186,7 +189,7 @@ export const EmployeesPage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Employee</Button>
+            <Button loading={submitting} type="submit">Save Employee</Button>
           </div>
         </form>
       </Modal>

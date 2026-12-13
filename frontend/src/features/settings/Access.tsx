@@ -16,7 +16,29 @@ export default function Access(){
   }
   if(!data)return null;
   const root=data.roles.find((r:any)=>r.name==='SUPER_ADMIN');
-  return <div className="grid gap-3">{data.roles.filter((r:any)=>r.name!=='SUPER_ADMIN').map((role:any)=>
+  return <div className="grid gap-3">
+    <details>
+      <summary className="font-semibold cursor-pointer">Link employee accounts</summary>
+      <p className="my-2 text-sm">Only active employees and unlinked accounts with matching emails can be connected.</p>
+      {data.employees.map((employee:any)=>{
+        const account=data.users.find((u:any)=>!u.employee && u.email.toLowerCase()===employee.email.toLowerCase());
+        return <div key={employee.id} className="flex flex-wrap gap-2 py-2 text-sm break-all">
+          {employee.employeeId} · {employee.email}
+          {account?<button className="text-primary-600" disabled={busy} onClick={async()=>{
+            if(!confirm('Link '+employee.employeeId+' to '+account.email+' for task assignment?'))return;
+            setBusy(true);
+            try{
+              await settingsService.linkEmployee(employee.id,account.id);
+              setData(await settingsService.getRolePermissions());
+              toast.success('Employee linked.');
+            }catch{toast.error('Could not confirm the link. Refresh to check the account.');}
+            finally{setBusy(false);}
+          }}>Link account</button>:<span>No matching account</span>}
+        </div>;
+      })}
+      {!data.employees.length && <p>No unlinked active employees.</p>}
+    </details>
+    {data.roles.filter((r:any)=>r.name!=='SUPER_ADMIN').map((role:any)=>
     <details key={role.id}>
       <summary className="font-semibold cursor-pointer">{role.name}</summary>
       <fieldset disabled={busy} className="grid gap-2 md:grid-cols-2">

@@ -1,10 +1,11 @@
+import GlobalSearch from './GlobalSearch';
 import {notificationService} from '../../services/dataService';
 import type {Notification} from '../../types';
 import toast from 'react-hot-toast';
 import React, { useState } from 'react';
 import { useAppStore } from '../../store/useStore';
-import { Bell, Sun, Moon, Search, Plus, Mail } from 'lucide-react';
-import Input from '../ui/Input';
+import { Bell, Sun, Moon } from 'lucide-react';
+
 import Avatar from '../ui/Avatar';
 
 export const TopBar: React.FC = () => {
@@ -25,34 +26,17 @@ export const TopBar: React.FC = () => {
       await loadNotes();
     } catch {toast.error('Could not mark notifications as read.');}
   }
-  const [search, setSearch] = useState('');
+
 
   return (
     <header className="sticky top-0 z-20 w-full flex items-center justify-between px-2 md:px-6 py-3.5 bg-white/70 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 backdrop-blur-md">
-      {/* Title / Search */}
-      <div className="flex items-center gap-6 flex-1 max-w-md">
-        <div className="w-full">
-          <Input
-            type="text"
-            placeholder="Search anything..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            iconLeft={<Search className="h-4 w-4" />}
-            className="!py-2 bg-slate-100/50 dark:bg-slate-800/40 border-transparent hover:border-slate-200 dark:hover:border-slate-800"
-          />
-        </div>
-      </div>
+      <GlobalSearch/>
 
       {/* Right Controls */}
       <div className="flex items-center gap-1 md:gap-4">
-        {/* Quick Add */}
-        <button className="p-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl transition-all duration-200 shadow-md shadow-primary-500/10 active:scale-95">
-          <Plus className="h-4 w-4" />
-        </button>
-
         {/* Theme Toggle */}
         <button
-          onClick={toggleTheme}
+          aria-label="Toggle theme" title="Toggle theme" onClick={toggleTheme}
           className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
         >
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -73,11 +57,6 @@ export const TopBar: React.FC = () => {
             </button>)}
           </>}
         </section>}
-
-        {/* Messages */}
-        <button className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-          <Mail className="h-4 w-4" />
-        </button>
 
         <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
 

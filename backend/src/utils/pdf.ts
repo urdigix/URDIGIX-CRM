@@ -41,30 +41,30 @@ interface InvoiceData {
 
 function formatCurrencyValue(amount: Decimal | number, currency: string = 'INR'): string {
   const num = typeof amount === 'number' ? amount : Number(amount);
-  const symbol = currency === 'INR' ? '₹' : '$';
+  const symbol = currency+' ';
   return `${symbol}${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatDateValue(date: Date): string {
   return date.toLocaleDateString('en-IN', {
-    day: '2-digit',
+    timeZone:'Asia/Kolkata',day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
 }
 
-export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
+export function generateInvoicePDF(invoice: InvoiceData,company?:Partial<{name:string,email:string,phone:string,address:string,city:string,state:string,pincode:string}>): PDFDocument {
   const doc = new PDFDocument({ size: 'A4', margin: 50 });
 
-  // ---- Company Header ----
-  doc.fontSize(24).font('Helvetica-Bold').text('URDIGIX', 50, 50);
-  doc.fontSize(10).font('Helvetica').text('Solutions Private Limited', 50, 78);
-  doc.fontSize(9).fillColor('#666666');
-  doc.text('123 Tech Park, Whitefield', 50, 95);
-  doc.text('Bangalore, Karnataka 560066, India', 50, 108);
-  doc.text('GSTIN: 29AABCU1234F1ZM', 50, 121);
-  doc.text('Email: billing@urdigix.com | Phone: +91 80 4567 8900', 50, 134);
-
+  // Never invent seller identification. Use the current shared profile.
+  doc.fontSize(15).font('Helvetica-Bold').text(company?.name?.trim() || 'Seller profile incomplete',50,50,{width:280});
+  doc.fontSize(9).font('Helvetica').fillColor('#666666');
+  if(company){
+    for(const line of [company.address,[company.city,company.state,company.pincode].filter(Boolean).join(', '),company.email,company.phone]){
+      if(line)doc.text(line,50,doc.y+3,{width:280});
+    }
+  }
+  const sellerBottom=doc.y;
   // Invoice Title
   doc.fontSize(28).fillColor('#1a1a2e').font('Helvetica-Bold').text('INVOICE', 400, 50, { align: 'right' });
 
@@ -75,44 +75,18 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
   doc.text(`Due Date: ${formatDateValue(invoice.dueDate)}`, 350, 120, { align: 'right' });
   doc.text(`Status: ${invoice.status}`, 350, 135, { align: 'right' });
 
-  // Horizontal line
-  doc.moveTo(50, 155).lineTo(545, 155).strokeColor('#dddddd').lineWidth(1).stroke();
-
-  // ---- Bill To ----
-  let y = 170;
-  doc.fontSize(11).font('Helvetica-Bold').fillColor('#1a1a2e').text('Bill To:', 50, y);
-  y += 18;
-  doc.fontSize(10).font('Helvetica-Bold').fillColor('#333333').text(invoice.client.companyName, 50, y);
-  y += 15;
-  doc.font('Helvetica').text(invoice.client.contactPerson, 50, y);
-  y += 13;
-  if (invoice.client.address) {
-    doc.text(invoice.client.address, 50, y);
-    y += 13;
+  let y=Math.max(155,sellerBottom+12);
+  doc.moveTo(50,y).lineTo(545,y).strokeColor('#dddddd').lineWidth(1).stroke();
+  doc.fontSize(11).font('Helvetica-Bold').fillColor('#1a1a2e').text('Bill To:',50,y+12);
+  doc.fontSize(10).text(invoice.client.companyName,50,doc.y+3,{width:490});
+  doc.font('Helvetica');
+  const c=invoice.client;
+  for(const line of [c.contactPerson,c.address,[c.city,c.state,c.postalCode].filter(Boolean).join(', '),c.country,c.email,
+    c.phone && 'Phone: '+c.phone,c.gstNumber && 'GSTIN: '+c.gstNumber]){
+    if(line)doc.text(line,50,doc.y+2,{width:490});
   }
-  const cityState = [invoice.client.city, invoice.client.state, invoice.client.postalCode]
-    .filter(Boolean)
-    .join(', ');
-  if (cityState) {
-    doc.text(cityState, 50, y);
-    y += 13;
-  }
-  doc.text(invoice.client.country, 50, y);
-  y += 13;
-  doc.text(invoice.client.email, 50, y);
-  y += 13;
-  if (invoice.client.phone) {
-    doc.text(`Phone: ${invoice.client.phone}`, 50, y);
-    y += 13;
-  }
-  if (invoice.client.gstNumber) {
-    doc.text(`GSTIN: ${invoice.client.gstNumber}`, 50, y);
-    y += 13;
-  }
-
-  // ---- Items Table ----
-  y = Math.max(y + 20, 310);
-
+  y=Math.max(doc.y+20,310);
+  if(y>700){doc.addPage();y=50;}
   // Table Header
   const tableTop = y;
   doc.rect(50, tableTop, 495, 25).fill('#1a1a2e');
@@ -129,8 +103,13 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
   const sortedItems = [...invoice.items].sort((a, b) => a.sortOrder - b.sortOrder);
 
   sortedItems.forEach((item, index) => {
+    doc.fontSize(9).font('Helvetica');
+    const height=Math.max(22,12+doc.heightOfString(item.description,{width:200}),
+      12+doc.heightOfString(formatCurrencyValue(item.unitPrice,invoice.currency),{width:70}),
+      12+doc.heightOfString(formatCurrencyValue(item.totalPrice,invoice.currency),{width:75}));
+    if(y+height>745){doc.addPage();y=50;}
     const rowColor = index % 2 === 0 ? '#f9f9f9' : '#ffffff';
-    doc.rect(50, y, 495, 22).fill(rowColor);
+    doc.rect(50, y, 495, height).fill(rowColor);
 
     doc.fontSize(9).font('Helvetica').fillColor('#333333');
     doc.text(`${index + 1}`, 58, y + 6, { width: 25 });
@@ -140,12 +119,12 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
       width: 70,
       align: 'right',
     });
-    doc.text(`${Number(item.taxRate)}%`, 420, y + 6, { width: 40, align: 'right' });
+    doc.text(Number(invoice.taxRate)>0?"-":`${Number(item.taxRate)}%`, 420, y + 6, { width: 40, align: 'right' });
     doc.text(formatCurrencyValue(item.totalPrice, invoice.currency), 465, y + 6, {
       width: 75,
       align: 'right',
     });
-    y += 22;
+    y += height;
   });
 
   // Table bottom line
@@ -153,9 +132,10 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
 
   // ---- Totals ----
   y += 15;
-  const totalsX = 380;
-  const totalsValueX = 465;
-  const totalsWidth = 75;
+  if(y>590){doc.addPage();y=50;}
+  const totalsX = 290;
+  const totalsValueX = 380;
+  const totalsWidth = 160;
 
   doc.fontSize(10).font('Helvetica').fillColor('#333333');
   doc.text('Subtotal:', totalsX, y, { width: 80 });
@@ -165,18 +145,18 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
   });
   y += 18;
 
-  if (Number(invoice.taxRate) > 0) {
-    doc.text(`Tax (${Number(invoice.taxRate)}%):`, totalsX, y, { width: 80 });
-    doc.text(formatCurrencyValue(invoice.taxAmount, invoice.currency), totalsValueX, y, {
+  if (Number(invoice.discountRate) > 0) {
+    doc.text(`Discount (${Number(invoice.discountRate)}%):`, totalsX, y, { width: 80 });
+    doc.text(`-${formatCurrencyValue(invoice.discountAmount, invoice.currency)}`, totalsValueX, y, {
       width: totalsWidth,
       align: 'right',
     });
     y += 18;
   }
 
-  if (Number(invoice.discountRate) > 0) {
-    doc.text(`Discount (${Number(invoice.discountRate)}%):`, totalsX, y, { width: 80 });
-    doc.text(`-${formatCurrencyValue(invoice.discountAmount, invoice.currency)}`, totalsValueX, y, {
+  if (Number(invoice.taxRate) > 0) {
+    doc.text(`Tax (${Number(invoice.taxRate)}%):`, totalsX, y, { width: 80 });
+    doc.text(formatCurrencyValue(invoice.taxAmount, invoice.currency), totalsValueX, y, {
       width: totalsWidth,
       align: 'right',
     });
@@ -232,13 +212,8 @@ export function generateInvoicePDF(invoice: InvoiceData): PDFDocument {
     });
   }
 
-  // ---- Footer ----
-  doc.fontSize(8).fillColor('#999999').font('Helvetica');
-  doc.text('Thank you for your business!', 50, 750, { align: 'center', width: 495 });
-  doc.text('This is a computer-generated invoice and does not require a signature.', 50, 762, {
-    align: 'center',
-    width: 495,
-  });
+  if(doc.y>725)doc.addPage();
+  doc.fontSize(8).fillColor('#666666').font('Helvetica').text('Thank you for your business!',50,750,{align:'center',width:495});
 
   doc.end();
   return doc;

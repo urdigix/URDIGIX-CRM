@@ -131,7 +131,8 @@ export interface Invoice {
   clientGst?: string;
   projectId?: string;
   projectName?: string;
-  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled';
+  currency?:string;
+  status: 'draft' | 'sent' | 'viewed' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled' | 'refunded';
   issueDate: string;
   dueDate: string;
   items: InvoiceItem[];
@@ -139,6 +140,7 @@ export interface Invoice {
   taxRate: number;
   taxAmount: number;
   discount: number;
+  discountRate?:number;
   total: number;
   paidAmount: number;
   notes?: string;
@@ -156,6 +158,7 @@ export interface InvoiceItem {
 
 // ─── Payment ─────────────────────────────────────────────────
 export interface Payment {
+  currency?:string;
   id: string;
   invoiceId: string;
   invoiceNumber: string;
@@ -163,7 +166,7 @@ export interface Payment {
   clientName: string;
   amount: number;
   method: 'bank_transfer' | 'upi' | 'credit_card' | 'cash' | 'cheque';
-  status: 'completed' | 'pending' | 'failed' | 'refunded';
+  status: 'completed' | 'pending' | 'failed' | 'refunded' | 'cancelled' | 'reversed';
   transactionId?: string;
   date: string;
   notes?: string;
@@ -172,6 +175,7 @@ export interface Payment {
 
 // ─── Employee ────────────────────────────────────────────────
 export interface Employee {
+  userId?:string;
   id: string;
   firstName: string;
   lastName: string;
@@ -197,6 +201,7 @@ export interface Employee {
 
 // ─── Document ────────────────────────────────────────────────
 export interface Document {
+  projectId?:string;
   id: string;
   name: string;
   type: 'file' | 'folder';

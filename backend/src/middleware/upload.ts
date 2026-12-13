@@ -32,7 +32,7 @@ export const upload = multer({
     if (allowedExtensions.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file type. Only PDF, DOCX, XLSX, images, text, and CSV are allowed.'));
+      cb(Object.assign(new Error('Unsupported file type.'),{statusCode:415}));
     }
   },
 });

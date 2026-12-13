@@ -9,7 +9,7 @@ export const DoughnutChartWidget: React.FC<DoughnutChartWidgetProps> = ({ data }
   const total = data.reduce((acc, curr) => acc + curr.value, 0);
 
   return (
-    <div className="w-full h-72 flex flex-col items-center justify-center relative">
+    <div className="w-full min-w-0 overflow-clip h-72 flex flex-col items-center justify-center relative">
       <ResponsiveContainer width="100%" height="80%">
         <PieChart>
           <Pie

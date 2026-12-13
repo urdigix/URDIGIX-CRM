@@ -59,7 +59,7 @@ export const AIChatWidget: React.FC = () => {
     <div className="fixed bottom-6 right-6 z-40 select-none">
       {/* Trigger Button */}
       {!isOpen && (
-        <button
+        <button aria-label="Open assistant" title="Open assistant"
           onClick={() => setIsOpen(true)}
           className="h-14 w-14 rounded-full bg-primary-600 hover:bg-primary-700 text-white flex items-center justify-center shadow-lg shadow-primary-500/30 hover:shadow-primary-500/40 active:scale-95 transition-all duration-200"
         >
@@ -76,7 +76,7 @@ export const AIChatWidget: React.FC = () => {
               <Sparkles className="h-4.5 w-4.5 animate-pulse-slow" />
               <span className="font-extrabold text-sm tracking-wide">URDIGIX AI Assistant</span>
             </div>
-            <button
+            <button aria-label="Close assistant" title="Close assistant"
               onClick={() => setIsOpen(false)}
               className="p-1 rounded-lg hover:bg-primary-700 text-white/80 hover:text-white transition-colors"
             >
@@ -117,7 +117,7 @@ export const AIChatWidget: React.FC = () => {
           {/* Input Footer */}
           <div className="p-3 bg-white dark:bg-slate-900 border-t border-slate-250 dark:border-slate-800 flex items-center gap-2">
             <div className="flex-1">
-              <Input
+              <Input aria-label="Assistant message"
                 type="text"
                 placeholder="Ask about clients, projects..."
                 value={input}
@@ -128,7 +128,7 @@ export const AIChatWidget: React.FC = () => {
                 className="!py-1.5 bg-slate-50 dark:bg-slate-800 border-transparent focus:border-slate-200 dark:focus:border-slate-850"
               />
             </div>
-            <button
+            <button aria-label="Send message" title="Send message"
               onClick={handleSend}
               className="p-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl active:scale-95 transition-all duration-200 shrink-0"
             >

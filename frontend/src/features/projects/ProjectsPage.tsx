@@ -1,3 +1,4 @@
+import RecordPicker from '../../components/ui/RecordPicker';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -12,6 +13,7 @@ import { Plus, Table, LayoutGrid, Calendar } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const ProjectsPage: React.FC = () => {
+  const [submitting,setSubmitting]=useState(false);
   const [projects, setProjects] = useState<any[]>([]);
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -20,7 +22,7 @@ export const ProjectsPage: React.FC = () => {
   // Form states
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [clientName, setClientName] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
   const [budget, setBudget] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -43,11 +45,13 @@ export const ProjectsPage: React.FC = () => {
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting)return;
+    setSubmitting(true);
     try {
       await projectService.create({
         name,
         description,
-        clientName,
+        clientId: selectedClientId,
         budget: Number(budget),
         startDate,
         endDate,
@@ -64,13 +68,13 @@ export const ProjectsPage: React.FC = () => {
       // Clear fields
       setName('');
       setDescription('');
-      setClientName('');
+      setSelectedClientId('');
       setBudget('');
       setStartDate('');
       setEndDate('');
     } catch (error) {
       toast.error('Failed to create project.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const columns = [
@@ -90,13 +94,13 @@ export const ProjectsPage: React.FC = () => {
         actions={
           <div className="flex items-center gap-2">
             <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-1">
-              <button
+              <button aria-label="Table view" title="Table view"
                 onClick={() => setViewMode('table')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'table' ? 'bg-slate-100 dark:bg-slate-800 text-slate-850 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
                 <Table className="h-4 w-4" />
               </button>
-              <button
+              <button aria-label="Grid view" title="Grid view"
                 onClick={() => setViewMode('grid')}
                 className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-slate-100 dark:bg-slate-800 text-slate-850 dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
@@ -148,7 +152,7 @@ export const ProjectsPage: React.FC = () => {
           <Input label="Project Name" value={name} onChange={(e) => setName(e.target.value)} required />
           <Input label="Description" value={description} onChange={(e) => setDescription(e.target.value)} required />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Client Name" value={clientName} onChange={(e) => setClientName(e.target.value)} required />
+            <RecordPicker kind="Client" value={selectedClientId} onChange={setSelectedClientId}/>
             <Input type="number" label="Budget (INR)" value={budget} onChange={(e) => setBudget(e.target.value)} required />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -156,8 +160,8 @@ export const ProjectsPage: React.FC = () => {
             <Input type="date" label="End Date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Priority</label>
-            <select
+            <label htmlFor="projects-options" className="text-xs font-semibold text-slate-600 dark:text-slate-400">Priority</label>
+            <select id="projects-options"
               value={priority}
               onChange={(e) => setPriority(e.target.value)}
               className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm outline-none text-slate-900 dark:text-slate-100 focus:border-primary-500"
@@ -170,7 +174,7 @@ export const ProjectsPage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button type="submit">Create Project</Button>
+            <Button loading={submitting} type="submit">Create Project</Button>
           </div>
         </form>
       </Modal>

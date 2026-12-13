@@ -1,3 +1,4 @@
+import {localTime} from '../features/calendar/dates';
 import api from './api';
 import type {
   Activity,
@@ -109,12 +110,12 @@ const fromApiInvoiceStatus = (status?: string | null): Invoice['status'] => {
   const map: Record<string, Invoice['status']> = {
     DRAFT: 'draft',
     SENT: 'sent',
-    VIEWED: 'sent',
+    VIEWED: 'viewed',
     PAID: 'paid',
-    PARTIALLY_PAID: 'sent',
+    PARTIALLY_PAID: 'partially_paid',
     OVERDUE: 'overdue',
     CANCELLED: 'cancelled',
-    REFUNDED: 'cancelled',
+    REFUNDED: 'refunded',
     PENDING: 'sent',
   };
   return map[status || ''] || 'draft';
@@ -274,6 +275,7 @@ const mapTask = (task: any): Task => ({
 
 const mapInvoice = (invoice: any): Invoice => ({
   id: invoice.id,
+  currency:invoice.currency,
   invoiceNumber: invoice.invoiceNumber || '',
   clientId: invoice.clientId || '',
   clientName: invoice.clientName || invoice.client?.companyName || '',
@@ -295,6 +297,7 @@ const mapInvoice = (invoice: any): Invoice => ({
   subtotal: numberValue(invoice.subtotal),
   taxRate: numberValue(invoice.taxRate),
   taxAmount: numberValue(invoice.taxAmount),
+  discountRate:numberValue(invoice.discountRate),
   discount: numberValue(invoice.discount ?? invoice.discountAmount),
   total: numberValue(invoice.total ?? invoice.totalAmount),
   paidAmount: numberValue(invoice.paidAmount),
@@ -310,16 +313,18 @@ const mapPayment = (payment: any): Payment => ({
   clientId: payment.clientId || '',
   clientName: payment.clientName || payment.client?.companyName || '',
   amount: numberValue(payment.amount),
+  currency:payment.currency,
   method: fromApiPaymentMethod(payment.method),
-  status: lowerEnum(payment.status || 'PENDING') as Payment['status'],
+  status: payment.reversal?'reversed':lowerEnum(payment.status || 'PENDING') as Payment['status'],
   transactionId: payment.transactionId || payment.reference || '',
-  date: toIsoDate(payment.date || payment.paymentDate),
+  date: localTime(payment.date || payment.paymentDate).slice(0,10),
   notes: payment.notes || '',
   createdAt: toIsoDate(payment.createdAt),
 });
 
 const mapEmployee = (employee: any): Employee => ({
   id: employee.id,
+  userId:employee.userId,
   firstName: employee.firstName || '',
   lastName: employee.lastName || '',
   email: employee.email || '',
@@ -344,6 +349,7 @@ const mapEmployee = (employee: any): Employee => ({
 
 const mapDocument = (doc: any): Document => ({
   id: doc.id,
+  projectId:doc.projectId || undefined,
   name: doc.name || '',
   type: lowerEnum(doc.type) === 'folder' ? 'folder' : 'file',
   mimeType: doc.mimeType || '',
@@ -412,10 +418,11 @@ export const authService = {
 };
 
 export const dashboardService = {
-  getStats: async (): Promise<DashboardStats> => {
-    const stats = unwrap(await api.get<ApiEnvelope<any>>('/dashboard/stats'));
+  getStats: async (params:{from:string,to:string}) => {
+    const stats = unwrap(await api.get<ApiEnvelope<any>>('/dashboard/stats',{params}));
     return {
       totalClients: numberValue(stats.totalClients),
+      totalRevenue:numberValue(stats.totalRevenue),
       clientsTrend: 0,
       activeProjects: numberValue(stats.activeProjects),
       projectsTrend: 0,
@@ -425,27 +432,32 @@ export const dashboardService = {
       paymentsTrend: 0,
     };
   },
-  getChartData: async (): Promise<DashboardChartData> => {
-    const [projects,tasks,payments]=await Promise.all([projectService.getAll(),taskService.getAll(),paymentService.getAll()]);
+  getChartData: async ({from,to}:{from:string,to:string}): Promise<DashboardChartData> => {
+    const [projects,tasks,payments]=await Promise.all(['projects','tasks','payments'].map(async path=>
+      unwrap(await api.get<ApiEnvelope<any[]>>('/'+path))));
     const months:Record<string,number>={}, totals:Record<string,number>={}, statuses:Record<string,number>={};
-    for (const p of projects) {
-      const key=p.createdAt.slice(0,7);
-      months[key]=(months[key]||0)+1;
+    const within=(date:string)=>date>=from && date<=to;
+    for(const project of projects){
+      const day=localTime(project.createdAt).slice(0,10);
+      if(within(day)) months[day]=(months[day]||0)+1;
     }
-    for (const t of tasks) statuses[t.status]=(statuses[t.status]||0)+1;
-    for (const p of payments.filter(p=>p.status==='completed')) {
-      const key=p.date.slice(0,7);
-      totals[key]=(totals[key]||0)+p.amount;
+    for(const task of tasks){
+      if(within(localTime(task.createdAt).slice(0,10))) statuses[task.status]=(statuses[task.status]||0)+1;
+    }
+    for(const payment of payments){
+      const day=localTime(payment.paymentDate).slice(0,10);
+      if(within(day) && payment.status==='COMPLETED' && payment.currency==='INR')
+        totals[day]=(totals[day]||0)+Math.round(Number(payment.amount)*100);
     }
     return {
       projectsOverview:Object.entries(months).sort().map(([month,projects])=>({month,projects})),
       tasksOverview:Object.entries(statuses).map(([name,value],i)=>({name,value,color:['#2563eb','#10b981','#eab308','#f97316','#9333ea','#64748b'][i%6]})),
-      revenueOverview:Object.entries(totals).sort().map(([month,revenue])=>({month,revenue}))
+      revenueOverview:Object.entries(totals).sort().map(([month,revenue])=>({month,revenue:revenue/100}))
     };
   },
   getRecentProjects: async (): Promise<RecentProject[]> => {
     const projects = await projectService.getAll();
-    return projects.slice(0, 5).map((project) => ({
+    return projects.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0, 5).map((project) => ({
       id: project.id,
       name: project.name,
       client: project.clientName,
@@ -523,6 +535,7 @@ export const taskService = {
         await api.post<ApiEnvelope<any>>('/tasks', {
           title: data.title,
           description: data.description,
+          assigneeId:data.assigneeId,
           projectId,
           dueDate: data.dueDate || undefined,
           priority: toApiEnum(data.priority || 'medium'),
@@ -558,6 +571,7 @@ export const invoiceService = {
     const clientId = await resolveClientId(data.clientName, data.clientId);
     const projectId = data.projectName ? await resolveProjectId(data.projectName, data.projectId) : data.projectId;
     const total = numberValue(data.total);
+    const subtotal=data.subtotal??total;
     return mapInvoice(
       unwrap(
         await api.post<ApiEnvelope<any>>('/invoices', {
@@ -566,16 +580,16 @@ export const invoiceService = {
           projectId: projectId || undefined,
           issueDate: data.issueDate,
           dueDate: data.dueDate,
-          subtotal: total,
+          subtotal,discountRate:data.discountRate??0,taxRate:data.taxRate??0,
           totalAmount: total,
           paidAmount: data.paidAmount || 0,
           status: toApiEnum(data.status || 'draft'),
           items: [
             {
-              description: 'Invoice total',
+              description: 'Invoice subtotal',
               quantity: 1,
-              unitPrice: total,
-              totalPrice: total,
+              unitPrice: subtotal,
+              totalPrice: subtotal,
             },
           ],
         })
@@ -588,6 +602,7 @@ export const invoiceService = {
 };
 
 export const paymentService = {
+  reverse:async(id:string,reason:string)=>unwrap(await api.post<ApiEnvelope<any>>('/payments/'+id+'/reverse',{reason})),
   getAll: async () => unwrap(await api.get<ApiEnvelope<any[]>>('/payments')).map(mapPayment),
   getById: async (id: string) => (await paymentService.getAll()).find((payment) => payment.id === id),
   create: async (data: Partial<Payment>) => {
@@ -637,6 +652,8 @@ export const employeeService = {
 };
 
 export const documentService = {
+  revise:async(id:string,name:string,parentId:string|null)=>unwrap(await api.patch<ApiEnvelope<any>>('/documents/'+id,{name,parentId})),
+  preview:async(id:string)=>(await api.get<Blob>('/documents/'+id+'/download',{responseType:'blob'})).data,
   newVersion: async (id:string,data:FormData)=>unwrap(await api.post<ApiEnvelope<any>>('/documents/'+id+'/versions',data,{headers:{'Content-Type':'multipart/form-data'}})),
   download: (id:string,name:string) => download('/documents/'+id+'/download',name),
   getAll: async () => unwrap(await api.get<ApiEnvelope<any[]>>('/documents')).map(mapDocument),
@@ -696,23 +713,21 @@ export const activityService = {
 
 export const reportService = {
   getRevenueReport: async (): Promise<RevenueReport> => {
-    const [invoices, payments, clients] = await Promise.all([
-      invoiceService.getAll(),
-      paymentService.getAll(),
-      clientService.getAll(),
-    ]);
-    const totalRevenue = payments.filter((payment) => payment.status === 'completed').reduce((sum, payment) => sum + payment.amount, 0);
+    const [records,clients]=await Promise.all([paymentService.getAll(),clientService.getAll()]);
+    const payments=records.filter(p=>p.status==='completed' && p.currency==='INR');
+    const sum=(rows:Payment[])=>rows.reduce((n,p)=>n+Math.round(p.amount*100),0)/100;
+    const totalRevenue=sum(payments);
     return {
       totalRevenue,
-      monthlyRevenue: Object.entries(payments.filter(p=>p.status==='completed').reduce<Record<string,number>>((groups,p)=>{
+      monthlyRevenue: Object.entries(payments.reduce<Record<string,number>>((groups,p)=>{
         const month=p.date.slice(0,7);
-        groups[month]=(groups[month]||0)+p.amount;
+        groups[month]=(groups[month]||0)+Math.round(p.amount*100);
         return groups;
-      },{})).sort().map(([month,revenue])=>({month,revenue})),
+      },{})).sort().map(([month,revenue])=>({month,revenue:revenue/100})),
       topClients: clients
         .map((client) => ({
           name: client.company,
-          revenue: invoices.filter((invoice) => invoice.clientId === client.id).reduce((sum, invoice) => sum + invoice.total, 0),
+          revenue: sum(payments.filter(p=>p.clientId===client.id)),
         }))
         .filter((client) => client.revenue > 0)
         .sort((a, b) => b.revenue - a.revenue)
@@ -774,6 +789,7 @@ export const settingsService = {
     ...unwrap(await api.get<ApiEnvelope<Partial<CompanySettings>>>('/settings/company')),
   }),
   updateCompanySettings: async (data: Partial<CompanySettings>) => unwrap(await api.put<ApiEnvelope<Partial<CompanySettings>>>('/settings/company', data)),
+  linkEmployee:async(employeeId:string,userId:string)=>unwrap(await api.post<ApiEnvelope<any>>('/settings/employee-link',{employeeId,userId})),
   getRolePermissions: async () => unwrap(await api.get<ApiEnvelope<any>>('/settings/access')),
   updateRolePermissions: async (fields:object) => unwrap(await api.put<ApiEnvelope<any>>('/settings/access',fields)),
   getUsers: async (): Promise<User[]> => (await settingsService.getRolePermissions()).users.map((u:any)=>mapUser({...u,roles:[]})),
